@@ -1,0 +1,29 @@
+{
+  "status": "PASS",
+  "source_commit": "cb29c36b067ad71d525c7517b7f864036efa3794",
+  "phases": [
+    {
+      "phase": "defconfig",
+      "exit_code": 0,
+      "elapsed_seconds": 7.5
+    },
+    {
+      "phase": "mt76-prepare",
+      "exit_code": 2,
+      "elapsed_seconds": 6.45
+    },
+    {
+      "phase": "mt76-prepare-retry",
+      "exit_code": 0,
+      "elapsed_seconds": 7.9
+    },
+    {
+      "phase": "world",
+      "exit_code": 0,
+      "elapsed_seconds": 377.05
+    }
+  ],
+  "initial_prepare_retry": "Recovered missing /opt/homebrew/bin/python3.14 by reusing installed Python 3.11 and setuptools.",
+  "image_sha256": "47f4bd37ed4d4104e8afcc51aefd36df150a3ea85567059cf4174d36fe4e1925",
+  "device_installation_tested": false
+}

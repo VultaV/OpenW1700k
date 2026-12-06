@@ -1,0 +1,15 @@
+{
+  "build_label": "ubi2-mlo-npu-bypass-r76-20261207-tailscale",
+  "base_release": "mlo-r75-20261125",
+  "base_source_commit": "d902fc855c8c3caed8c180201713fb95dde27ae7",
+  "base_manifest_sha256": "555d7e774e3dc7e06ef133185cf91e0d6a652bec19e43c3b88325e13fac627cc",
+  "kernel_release": "6.18.64-w1700k-mlo-r75",
+  "mt76_package_release": 46,
+  "community_source": "https://github.com/OpenWRT-fanboy/OpenW1700k/commit/1db1f865946b",
+  "changed_source_sha256": {
+    "package/kernel/mt76/patches/0051-mt7996-bypass-npu-on-5ghz-with-6ghz-stations.patch": "758a25a13cc29ee9aac54a0ca100e7f07d3cc9e122aa01c5e748147824a56c38",
+    "package/kernel/mt76/Makefile": "552924a49b70fd56f1c1775baca91419fcba6f200f8493fb63a43e25802a6001"
+  },
+  "firmware_and_feeds": "r75 pinned versions",
+  "note": "Reuse the r75 kernel ABI. This is a driver-only candidate."
+}

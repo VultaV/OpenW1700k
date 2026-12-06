@@ -1,0 +1,7 @@
+{
+  "status": "PASS",
+  "state_combinations": 64,
+  "station_and_link_update_calls": 3,
+  "work_cleanup_registration_error_and_remove_verified": true,
+  "scope": "Prepared-source fixture. Does not execute firmware, offload work, locking or radio traffic."
+}
