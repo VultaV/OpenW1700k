@@ -1,0 +1,160 @@
+Subject: [PATCH] wifi: mt76: mt7996: bypass Airoha NPU for 5 GHz during dual-band use
+
+5 GHz and 6 GHz use WDMA1 on MT7996 with the Airoha NPU. Switch new
+5 GHz flows to the host path while both radios have station links and
+retire cached flows after the transition. Run flow cleanup outside the
+station callbacks and update the decision on link changes as well.
+
+Adapted from OpenWRT-fanboy/OpenW1700k commit 1db1f865946b.
+
+---
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -7,6 +7,7 @@
+ #include "mt7996.h"
+ #include "mcu.h"
+ #include "mac.h"
++#include <net/netfilter/nf_flow_table.h>
+ 
+ static bool mlo_ps_gate_fix = true;
+ module_param_named(mlo_ps_gate_fix, mlo_ps_gate_fix, bool, 0600);
+@@ -1714,6 +1715,44 @@
+ 	return err;
+ }
+ 
++static void mt7996_npu_bypass_flow_cleanup(void *data, u8 *mac,
++					   struct ieee80211_vif *vif)
++{
++	struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
++
++	if (wdev && wdev->netdev)
++		nf_flow_table_cleanup(wdev->netdev);
++}
++
++void mt7996_npu_bypass_work(struct work_struct *work)
++{
++	struct mt7996_dev *dev;
++
++	dev = container_of(work, struct mt7996_dev, npu_bypass_work);
++	ieee80211_iterate_interfaces(dev->mt76.hw, IEEE80211_IFACE_ITER_NORMAL,
++				     mt7996_npu_bypass_flow_cleanup, NULL);
++}
++
++static void mt7996_npu_bypass_update(struct mt7996_dev *dev)
++{
++	struct mt76_phy *phy5 = dev->mt76.phys[MT_BAND1];
++	struct mt76_phy *phy6 = dev->mt76.phys[MT_BAND2];
++	bool bypass;
++
++	lockdep_assert_held(&dev->mt76.mutex);
++	if (!npu_bypass_5g_with_6g || !is_mt7996(&dev->mt76) ||
++	    !mt76_npu_device_active(&dev->mt76))
++		return;
++
++	bypass = phy5 && phy5->num_sta && phy6 && phy6->num_sta;
++	if (bypass == READ_ONCE(dev->npu_bypass_5g))
++		return;
++
++	WRITE_ONCE(dev->npu_bypass_5g, bypass);
++	/* Flow cleanup can wait for offload work. Keep it off the STA path. */
++	schedule_work(&dev->npu_bypass_work);
++}
++
+ static int
+ mt7996_mac_sta_add(struct mt7996_dev *dev, struct ieee80211_vif *vif,
+ 		   struct ieee80211_sta *sta)
+@@ -1734,6 +1773,7 @@
+ 	err = mt7996_mac_sta_add_links(dev, vif, sta, links);
+ 	if (!err)
+ 		msta->seclink_id = mt7996_sta_seclink_get(dev, msta);
++	mt7996_npu_bypass_update(dev);
+ 
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+@@ -2187,6 +2227,7 @@
+ 	}
+ 
+ out:
++	mt7996_npu_bypass_update(dev);
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+ 	return ret;
+@@ -2202,6 +2243,7 @@
+ 	mutex_lock(&dev->mt76.mutex);
+ 	for (i = 0; i < ARRAY_SIZE(msta->link); i++)
+ 		mt7996_mac_sta_remove_link(dev, sta, i, true);
++	mt7996_npu_bypass_update(dev);
+ 	mutex_unlock(&dev->mt76.mutex);
+ }
+ 
+@@ -3290,6 +3332,10 @@
+ 
+ 	if (!mtk_wed_device_active(wed) &&
+ 	    !mt76_npu_device_active(&dev->mt76))
++		return -ENODEV;
++
++	if (!mtk_wed_device_active(wed) && READ_ONCE(dev->npu_bypass_5g) &&
++	    msta_link->wcid.phy_idx == MT_BAND1)
+ 		return -ENODEV;
+ 
+ 	path->type = DEV_PATH_MTK_WDMA;
+--- a/mt7996/mmio.c
++++ b/mt7996/mmio.c
+@@ -16,6 +16,11 @@
+ 
+ static bool wed_enable;
+ module_param(wed_enable, bool, 0644);
++
++bool npu_bypass_5g_with_6g = true;
++module_param(npu_bypass_5g_with_6g, bool, 0444);
++MODULE_PARM_DESC(npu_bypass_5g_with_6g,
++		 "Bypass NPU for 5 GHz when both 5 GHz and 6 GHz have stations");
+ 
+ #define INVALID_REG_ADDR	0xffffffff
+ 
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -576,6 +576,8 @@
+ 	} wed_rro;
+ 
+ 	dma_addr_t npu_txd_addr[2 * MT7996_NPU_TXD_SIZE];
++	struct work_struct npu_bypass_work;
++	bool npu_bypass_5g;
+ 
+ 	bool ibf;
+ 	u8 fw_debug_wm;
+@@ -767,6 +769,8 @@
+ 	for (int __i = 0; __i < ARRAY_SIZE((dev)->radio_phy); __i++)	\
+ 		if (((phy) = (dev)->radio_phy[__i]) != NULL)
+ 
++extern bool npu_bypass_5g_with_6g;
++void mt7996_npu_bypass_work(struct work_struct *work);
+ extern const struct ieee80211_ops mt7996_ops;
+ extern struct pci_driver mt7996_pci_driver;
+ extern struct pci_driver mt7996_hif_driver;
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -1303,6 +1303,7 @@
+ 	}
+ 
+ 	INIT_WORK(&dev->init_work, mt7996_init_work);
++	INIT_WORK(&dev->npu_bypass_work, mt7996_npu_bypass_work);
+ 	INIT_WORK(&dev->wed_rro.work, mt7996_wed_rro_work);
+ 	INIT_LIST_HEAD(&dev->wed_rro.poll_list);
+ 	spin_lock_init(&dev->wed_rro.lock);
+@@ -1833,6 +1834,7 @@
+ 	return 0;
+ 
+ error:
++	disable_work_sync(&dev->npu_bypass_work);
+ 	cancel_work_sync(&dev->init_work);
+ 
+ 	return ret;
+@@ -1842,6 +1844,7 @@
+ {
+ 	int i;
+ 
++	disable_work_sync(&dev->npu_bypass_work);
+ 	cancel_work_sync(&dev->dump_work);
+ 	cancel_work_sync(&dev->wed_rro.work);
+ 	cancel_work_sync(&dev->reset_work);
