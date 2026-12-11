@@ -1,0 +1,60 @@
+{
+  "variant": "r78-20261211-tailscale-unifi",
+  "assembly": "Verified base SNAPSHOT sysupgrade; add six packages to SquashFS and rebuild FIT with original kernel and device tree.",
+  "upstream_release": "https://github.com/w1700k/builds/releases/tag/SNAPSHOT_2026.12.11_r39211-71e024a7c1",
+  "upstream_image_sha256": "f770ddc2297ad441a98040d3a5d2dadb73f1ae020619d8abc6443afa6d8badec",
+  "upstream_source": "71e024a7c1d69b6c2b589a8a288f5a0e879e195c",
+  "upstream_revision": "r39211-71e024a7c1",
+  "kernel_abi": "6.18.66~e5c053a239236223db63fa5665c6cded-r1",
+  "mt76_commit": "d51a5f8f10cf69823c7a7711f8b856d868edade4",
+  "package_sources": [
+    {
+      "name": "kmod-tun-6.18.66-r1.apk",
+      "origin": "https://downloads.openwrt.org/snapshots/targets/airoha/an7581/kmods/6.18.66-1-e5c053a239236223db63fa5665c6cded/kmod-tun-6.18.66-r1.apk",
+      "bytes": 28238,
+      "sha256": "e2cdd9b89e3f7a1ea50e9b44835e56f5f496d1ac9ace45443ac494b507f03b96",
+      "apk_identity_sha256": "19bfca1a688d1b54ea4942665395f33c7c4cc2b26613eff0734a8647aa8f60d4",
+      "verified_by_signed_official_index": true
+    },
+    {
+      "name": "kmod-veth-6.18.66-r1.apk",
+      "origin": "https://downloads.openwrt.org/snapshots/targets/airoha/an7581/kmods/6.18.66-1-e5c053a239236223db63fa5665c6cded/kmod-veth-6.18.66-r1.apk",
+      "bytes": 13275,
+      "sha256": "314ea6b1b8448e84eddf9207041802a0b62aa9f82258ea51584473bf4faf966f",
+      "apk_identity_sha256": "1e31d561cc95cbd162940479a228fe6d46984967a4d9a6b65187e05aac326eb0",
+      "verified_by_signed_official_index": true
+    },
+    {
+      "name": "kmod-nft-bridge-6.18.66-r1.apk",
+      "origin": "https://downloads.openwrt.org/snapshots/targets/airoha/an7581/kmods/6.18.66-1-e5c053a239236223db63fa5665c6cded/kmod-nft-bridge-6.18.66-r1.apk",
+      "bytes": 7078,
+      "sha256": "8b74e5b26f8a0dfdcc47c5b0ca3349b44408647bd2c866a3569a38003319ae68",
+      "apk_identity_sha256": "2656367ec28b8f8abbe5e096ebf748ca6f870e10e87a4c140cbcb5163692cd18",
+      "verified_by_signed_official_index": true
+    },
+    {
+      "name": "hostapd-utils-2026.12.03~96e58eab-r1.apk",
+      "origin": "https://downloads.openwrt.org/snapshots/packages/aarch64_cortex-a53/base/hostapd-utils-2026.12.03~96e58eab-r1.apk",
+      "bytes": 22007,
+      "sha256": "510c387df333ec7bbe7b3b04cd2cdceddb9cadc90aab11a0cf5829905b6aba33",
+      "apk_identity_sha256": "34758d6e9e431360b3ae5f7804912f322d9cd81261398e4818b01987a9cf11d3",
+      "verified_by_signed_official_index": true
+    },
+    {
+      "name": "tailscale-1.106.4-r1.apk",
+      "origin": "https://downloads.openwrt.org/snapshots/packages/aarch64_cortex-a53/packages/tailscale-1.106.4-r1.apk",
+      "bytes": 10626526,
+      "sha256": "2a870dafd730be8332fef2f0dfe20b90360d98a25d72d4309d57bd1514c778d7",
+      "apk_identity_sha256": "fb4ee1342378473362c84e0a048686232831f76f8e9b6c719f1b5ea7ba4ae895",
+      "verified_by_signed_official_index": true
+    },
+    {
+      "name": "unifi-openwrt-0.3.0_p20261122-r1.apk",
+      "origin": "verified r77 UniFi W1700K port",
+      "bytes": 3556642,
+      "sha256": "2745bbe05c5e0bd2fdc2bc6824c7acf7b66b995518d60fcdaaf0cfbce49202d1",
+      "apk_identity_sha256": "3d4b03d35258ad618a00a416756cdd147980f093dcd455079b971fb2a5705034",
+      "verified_by_signed_official_index": false
+    }
+  ]
+}

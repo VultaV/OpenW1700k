@@ -1,0 +1,56 @@
+{
+  "status": "PASS",
+  "image": "openwrt-airoha-an7581-gemtek_w1700k-ubi-r78-snapshot-ttlm-tailscale-unifi-squashfs-sysupgrade.itb",
+  "bytes": 25465695,
+  "sha256": "cffc3e32770a74ae66426d1ec0a09c11161f604fa3103cf9258594067eb19a7b",
+  "kernel_abi": "6.18.66~e5c053a239236223db63fa5665c6cded-r1",
+  "compat_version": "2.0",
+  "supported_devices": [
+    "gemtek,w1700k-ubi"
+  ],
+  "payloads": {
+    "kernel-1": {
+      "size": 5545686,
+      "sha256": "27a8c42d16bab7f5f3da2185c337bb44863b9ed5833adbdabfaa1b2b70e74f4d"
+    },
+    "fdt-1": {
+      "size": 29825,
+      "sha256": "ad22d5a71ace874beb641f13d7883ef3ca1cee6104988ca1e6a969a7bd7509de"
+    },
+    "rootfs-1": {
+      "size": 19881984,
+      "sha256": "9ee12aa53f933ea5e23ba65554940b4f7cf205a70b44d7423f04f84b5a588b62"
+    }
+  },
+  "kernel_and_dtb_identical_to_snapshot": true,
+  "original_package_count": 165,
+  "new_package_count": 171,
+  "added_packages": {
+    "tailscale": "1.106.4-r1",
+    "unifi-openwrt": "0.3.0_p20261122-r1",
+    "hostapd-utils": "2026.12.03~96e58eab-r1",
+    "kmod-tun": "6.18.66-r1",
+    "kmod-veth": "6.18.66-r1",
+    "kmod-nft-bridge": "6.18.66-r1"
+  },
+  "original_files_changed": [
+    "etc/apk/world",
+    "lib/apk/db/installed",
+    "lib/apk/db/scripts.tar.gz"
+  ],
+  "original_modules_identical_count": 60,
+  "added_kernel_modules": [
+    "lib/modules/6.18.66/nf_conntrack_bridge.ko",
+    "lib/modules/6.18.66/nft_meta_bridge.ko",
+    "lib/modules/6.18.66/nft_reject_bridge.ko",
+    "lib/modules/6.18.66/tun.ko",
+    "lib/modules/6.18.66/veth.ko"
+  ],
+  "binary_sha256": {
+    "usr/sbin/tailscaled": "bd0da35b8260f3cdc44c393d33447aa0ba660a61d2653f0765c1f667c10481bc",
+    "usr/bin/uow": "8042de971191f87f14291388395f6288bd641217b28faa7a28901ea838e69856"
+  },
+  "state_preservation_configuration_present": true,
+  "router_installation_tested": false,
+  "repeat_build_identical": true
+}
