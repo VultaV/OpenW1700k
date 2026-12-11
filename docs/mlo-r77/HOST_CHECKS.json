@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "power_save_event_cases": 48,
+  "l1_reset_cases": 1,
+  "twt_cleanup_cases": 1,
+  "per_link_he_lookup_cases": 13,
+  "twt_add_order_and_rollback_verified": true,
+  "l1_and_reused_link_reset_order_verified": true,
+  "emlsr_command_order_and_error_propagation_verified": true,
+  "scope": "Host fixtures of prepared driver code with hardware stubs, and source-level checks. No live firmware, timing, concurrency or router tests."
+}

@@ -1,0 +1,23 @@
+{
+  "status": "PASS",
+  "build_source_commit": "f4989ae3d1ba68555f14c08aa3a691307f87c7c4",
+  "phases": [
+    {
+      "phase": "defconfig",
+      "exit_code": 0,
+      "elapsed_seconds": 6.49
+    },
+    {
+      "phase": "mt76-prepare",
+      "exit_code": 0,
+      "elapsed_seconds": 8.86
+    },
+    {
+      "phase": "world",
+      "exit_code": 0,
+      "elapsed_seconds": 367.85
+    }
+  ],
+  "image_sha256": "aa38ccb575ff1890d720f91e3d7300dca7eaa104b9f7b064882114b43b196909",
+  "hardware_installation_tested": false
+}

@@ -1,0 +1,67 @@
+{
+  "build_label": "ubi2-mlo-ps-r77-20261211-tailscale",
+  "base_release": "mlo-r76-20261207",
+  "base_source_commit": "928ed4bba2133948ae2a68384f6489979a364dbd",
+  "base_manifest_sha256": "c69c2de57efd4ae7a462f722138fa293a0a28e1d6237d5b009cc6f2d337264eb",
+  "build_source_commit": "f4989ae3d1ba68555f14c08aa3a691307f87c7c4",
+  "kernel_release": "6.18.64-w1700k-mlo-r75",
+  "mt76_package_release": 47,
+  "changed_source_sha256": {
+    "package/kernel/mt76/Makefile": "3703f907c9c36122e7859cfc055dcb80739f3d73603b1b20bad1a1e7f8ad72e3",
+    "package/kernel/mt76/patches/0052-mt7996-reset-station-power-save-state.patch": "baeda740a58ebd5b54614ff3fae3e8883c7351707468c8be379f1a3197ab5bd6",
+    "package/kernel/mt76/patches/0053-mt7996-apply-ps-bitmap-only-to-mld-stations.patch": "d8a36eed0f73543ece731851618ef8f3b43475497ff2c00216d0577d028ae353",
+    "package/kernel/mt76/patches/0054-mt7996-separate-twt-agreements-from-power-save.patch": "2c7ac77178fb7f56449bae517ce4b6a8f8513f281c98feceb47ba2366b56f467",
+    "package/kernel/mt76/patches/0055-mt7996-use-per-link-he-configuration.patch": "c55e9ddd0475b0e39131fce703db7dca434075740000da86b6e36c3c9a38a67c",
+    "package/kernel/mt76/patches/0056-mt7996-send-eml-capabilities-before-mode-update.patch": "e947dcd4ef2d0b8067df61dc14bc8506d3a5acbbab5a8fe932e012cba2e19eed"
+  },
+  "upstream_backports": [
+    {
+      "patch": "package/kernel/mt76/patches/0052-mt7996-reset-station-power-save-state.patch",
+      "upstream": [
+        "e3cc87292ff97a0352be3748fe9624f790812c51"
+      ],
+      "sha256": "baeda740a58ebd5b54614ff3fae3e8883c7351707468c8be379f1a3197ab5bd6"
+    },
+    {
+      "patch": "package/kernel/mt76/patches/0053-mt7996-apply-ps-bitmap-only-to-mld-stations.patch",
+      "upstream": [
+        "4bbb6457ff86f1aa7ae76368dc148b9fc9176811"
+      ],
+      "sha256": "d8a36eed0f73543ece731851618ef8f3b43475497ff2c00216d0577d028ae353"
+    },
+    {
+      "patch": "package/kernel/mt76/patches/0054-mt7996-separate-twt-agreements-from-power-save.patch",
+      "upstream": [
+        "742a17ccb29e7fd0d0ef950ca5264ef78dd4d1aa"
+      ],
+      "sha256": "2c7ac77178fb7f56449bae517ce4b6a8f8513f281c98feceb47ba2366b56f467"
+    },
+    {
+      "patch": "package/kernel/mt76/patches/0055-mt7996-use-per-link-he-configuration.patch",
+      "upstream": [
+        "6a3697d79d0ded30719454744aeede1c9018f9e5",
+        "29b1b9e6d3592616e279401e29141f99df96286b"
+      ],
+      "sha256": "c55e9ddd0475b0e39131fce703db7dca434075740000da86b6e36c3c9a38a67c"
+    },
+    {
+      "patch": "package/kernel/mt76/patches/0056-mt7996-send-eml-capabilities-before-mode-update.patch",
+      "upstream": [
+        "ff5cbe8529afc151392427a2e0a055adca795ab4"
+      ],
+      "sha256": "e947dcd4ef2d0b8067df61dc14bc8506d3a5acbbab5a8fe932e012cba2e19eed"
+    }
+  ],
+  "deferred_upstream": {
+    "ttlm": [
+      "3aad525f91c00340d5b88cf33bf0949922cbf841",
+      "d51a5f8f10cf69823c7a7711f8b856d868edade4"
+    ],
+    "reason": "Requires PEER_MLD and ATTLM/TTLM lifecycle absent in the r76 baseline."
+  },
+  "firmware_and_feeds": "r76 pinned versions",
+  "runtime_packages": {
+    "tailscale": "1.104.7-r1",
+    "unifi-openwrt": "0.3.0_p20261122-r1"
+  }
+}
