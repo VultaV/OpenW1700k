@@ -1,0 +1,154 @@
+Subject: [PATCH] wifi: mt76: mt7996: keep TWT agreement state out of the PS flag
+
+Interpret UNI_PS_CLIENT_INFO as a TWT agreement signal. Make the flow mask
+visible before the add command, roll it back on error and ignore stale PS
+entry while an agreement exists. Retire tracked TWT flows when a station is
+removed or fully reset, using the r76 station lifecycle.
+
+Backport-from: https://github.com/openwrt/mt76/commit/742a17ccb29e7fd0d0ef950ca5264ef78dd4d1aa
+
+---
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2547,6 +2547,7 @@
+ 	struct mt7996_dev *dev = data;
+ 	int i;
+ 
++	mt7996_mac_twt_cleanup_sta(dev, msta);
+ 	for (i = 0; i < ARRAY_SIZE(msta->link); i++)
+ 		mt7996_mac_sta_remove_link(dev, sta, i, true);
+ }
+@@ -2634,6 +2635,8 @@
+ 
+ 	INIT_LIST_HEAD(&dev->sta_rc_list);
+ 	INIT_LIST_HEAD(&dev->twt_list);
++	dev->twt.table_mask = 0;
++	dev->twt.n_agrt = 0;
+ 
+ 	spin_lock_bh(&dev->wed_rro.lock);
+ 	list_splice_init(&dev->wed_rro.poll_list, &list);
+@@ -3432,15 +3435,18 @@
+ 	}
+ 	flow->tsf = le64_to_cpu(twt_agrt->twt);
+ 
++	WRITE_ONCE(msta_link->twt.flowid_mask,
++		   msta_link->twt.flowid_mask | BIT(flowid));
+ 	if (mt7996_mcu_twt_agrt_update(dev, &msta->vif->deflink, flow,
+ 				       MCU_TWT_AGRT_ADD)) {
++		WRITE_ONCE(msta_link->twt.flowid_mask,
++			   msta_link->twt.flowid_mask & ~BIT(flowid));
+ 		list_del(&flow->list);
+ 		goto unlock;
+ 	}
+ 
+ 	setup_cmd = TWT_SETUP_CMD_ACCEPT;
+ 	dev->twt.table_mask |= BIT(table_id);
+-	msta_link->twt.flowid_mask |= BIT(flowid);
+ 	dev->twt.n_agrt++;
+ 
+ unlock:
+@@ -3452,6 +3458,30 @@
+ 	twt->control = twt->control & IEEE80211_TWT_CONTROL_RX_DISABLED;
+ }
+ 
++static void
++mt7996_mac_twt_remove_flow(struct mt7996_dev *dev,
++			  struct mt7996_sta_link *msta_link,
++			  struct mt7996_twt_flow *flow)
++{
++	list_del_init(&flow->list);
++	WRITE_ONCE(msta_link->twt.flowid_mask,
++		   msta_link->twt.flowid_mask & ~BIT(flow->id));
++	dev->twt.table_mask &= ~BIT(flow->table_id);
++	dev->twt.n_agrt--;
++}
++
++void mt7996_mac_twt_cleanup_sta(struct mt7996_dev *dev,
++				struct mt7996_sta *msta)
++{
++	struct mt7996_sta_link *link = &msta->deflink;
++	int i;
++
++	lockdep_assert_held(&dev->mt76.mutex);
++	for (i = 0; i < ARRAY_SIZE(link->twt.flow); i++)
++		if (link->twt.flowid_mask & BIT(i))
++			mt7996_mac_twt_remove_flow(dev, link, &link->twt.flow[i]);
++}
++
+ void mt7996_mac_twt_teardown_flow(struct mt7996_dev *dev,
+ 				  struct mt7996_vif_link *link,
+ 				  struct mt7996_sta_link *msta_link,
+@@ -3471,8 +3501,5 @@
+ 	if (mt7996_mcu_twt_agrt_update(dev, link, flow, MCU_TWT_AGRT_DELETE))
+ 		return;
+ 
+-	list_del_init(&flow->list);
+-	msta_link->twt.flowid_mask &= ~BIT(flowid);
+-	dev->twt.table_mask &= ~BIT(flow->table_id);
+-	dev->twt.n_agrt--;
+-}
++	mt7996_mac_twt_remove_flow(dev, msta_link, flow);
++}
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -2242,6 +2242,7 @@
+ 	int i;
+ 
+ 	mutex_lock(&dev->mt76.mutex);
++	mt7996_mac_twt_cleanup_sta(dev, msta);
+ 	for (i = 0; i < ARRAY_SIZE(msta->link); i++)
+ 		mt7996_mac_sta_remove_link(dev, sta, i, true);
+ 	mt7996_npu_bypass_update(dev);
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -1214,6 +1214,7 @@
+ static void
+ mt7996_mcu_ps_transition(struct mt7996_dev *dev, u16 wcid_idx, bool ps, u16 tag)
+ {
++	struct mt7996_sta_link *link;
+ 	struct ieee80211_sta *sta;
+ 	struct mt76_wcid *wcid;
+ 	bool old_ps;
+@@ -1225,12 +1226,13 @@
+ 	if (!sta || (tag == UNI_PS_MULTI_CLIENT_INFO_BITMAP && !sta->mlo))
+ 		return;
+ 
++	link = container_of(wcid, struct mt7996_sta_link, wcid);
++	if (ps && READ_ONCE(link->twt.flowid_mask))
++		return;
++
+ 	old_ps = test_bit(MT_WCID_FLAG_PS, &wcid->flags);
+ 	mt76_sta_ps_transition(&dev->mt76, wcid, ps);
+ 	if (old_ps != ps) {
+-		struct mt7996_sta_link *link;
+-
+-		link = container_of(wcid, struct mt7996_sta_link, wcid);
+ 		atomic_inc(&link->ps_transitions);
+ 		mt7996_trace_mlo_ps(dev, wcid, 'P',
+ 				    (tag << 2) | (old_ps << 1) | ps);
+@@ -1264,12 +1266,12 @@
+ 		case UNI_PS_CLIENT_INFO: {
+ 			struct mt7996_mcu_ps_client_info *info = (void *)tlv;
+ 
+-			if (tag_len < sizeof(*info))
++			if (tag_len < sizeof(*info) || !info->ps_bit)
+ 				break;
+ 
+ 			mt7996_mcu_ps_transition(dev,
+ 						 le16_to_cpu(info->wlan_idx),
+-						 info->ps_bit, tag);
++						 false, tag);
+ 			break;
+ 		}
+ 		case UNI_PS_MULTI_CLIENT_INFO: {
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -1009,6 +1009,8 @@
+ void mt7996_mac_dump_work(struct work_struct *work);
+ void mt7996_mac_sta_rc_work(struct work_struct *work);
+ void mt7996_mac_update_stats(struct mt7996_phy *phy);
++void mt7996_mac_twt_cleanup_sta(struct mt7996_dev *dev,
++				struct mt7996_sta *msta);
+ void mt7996_mac_twt_teardown_flow(struct mt7996_dev *dev,
+ 				  struct mt7996_vif_link *link,
+ 				  struct mt7996_sta_link *msta_link,

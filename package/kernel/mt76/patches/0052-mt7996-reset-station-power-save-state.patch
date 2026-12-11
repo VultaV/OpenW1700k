@@ -1,0 +1,53 @@
+Subject: [PATCH] wifi: mt76: mt7996: clear station power-save state after reset
+
+Clear stale PS on a reused station link and wake affected TX queues before
+L1 recovery re-enables DMA. Keep the r76 firmware reset sequence.
+
+Backport-from: https://github.com/openwrt/mt76/commit/e3cc87292ff97a0352be3748fe9624f790812c51
+
+---
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -2552,6 +2552,24 @@
+ }
+ 
+ static void
++mt7996_mac_reset_sta_ps(struct mt7996_dev *dev)
++{
++	int i;
++
++	rcu_read_lock();
++	for (i = 0; i < ARRAY_SIZE(dev->mt76.wcid); i++) {
++		struct mt76_wcid *wcid = mt76_wcid_ptr(dev, i);
++
++		if (!wcid || !wcid_to_sta(wcid) ||
++		    !test_bit(MT_WCID_FLAG_PS, &wcid->flags))
++			continue;
++
++		mt76_sta_ps_transition(&dev->mt76, wcid, false);
++	}
++	rcu_read_unlock();
++}
++
++static void
+ mt7996_mac_reset_vif_iter(void *data, u8 *mac, struct ieee80211_vif *vif)
+ {
+ 	struct mt76_vif_link *mlink = (struct mt76_vif_link *)vif->drv_priv;
+@@ -2736,6 +2754,7 @@
+ 
+ 	mt76_wr(dev, MT_MCU_INT_EVENT, MT_MCU_INT_EVENT_RESET_DONE);
+ 	mt7996_wait_reset_state(dev, MT_MCU_CMD_NORMAL_STATE);
++	mt7996_mac_reset_sta_ps(dev);
+ 
+ 	/* enable DMA Rx/Tx and interrupt */
+ 	mt7996_dma_start(dev, false, false);
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -1543,6 +1543,7 @@
+ 	msta_link->wcid.link_id = link_id;
+ 	msta_link->wcid.link_valid = !!sta->valid_links;
+ 	msta_link->wcid.def_wcid = &msta->deflink.wcid;
++	clear_bit(MT_WCID_FLAG_PS, &msta_link->wcid.flags);
+ 
+ 	if (link_sta->sta->tdls)
+ 		set_bit(MT_WCID_FLAG_TDLS_PEER, &msta_link->wcid.flags);

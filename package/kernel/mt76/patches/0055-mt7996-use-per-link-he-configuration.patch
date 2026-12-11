@@ -1,0 +1,86 @@
+Subject: [PATCH] wifi: mt76: mt7996: use the HE configuration of each MLD link
+
+Gate HE_BASIC on the configured link and look up the HE capabilities
+for the channel of that link in the BSS and beamforming paths.
+
+Backport-from: https://github.com/openwrt/mt76/commit/6a3697d79d0ded30719454744aeede1c9018f9e5
+Backport-from: https://github.com/openwrt/mt76/commit/29b1b9e6d3592616e279401e29141f99df96286b
+
+---
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -1410,10 +1410,25 @@
+ 	ra->short_preamble = true;
+ }
+ 
++static const struct ieee80211_sta_he_cap *
++mt7996_mcu_link_he_cap(struct mt7996_phy *phy, struct ieee80211_vif *vif,
++		      struct mt76_vif_link *mlink)
++{
++	const struct cfg80211_chan_def *chandef = mlink->ctx ?
++		&mlink->ctx->def : &phy->mt76->chandef;
++	struct ieee80211_supported_band *sband;
++
++	if (!chandef->chan)
++		return NULL;
++
++	sband = phy->mt76->hw->wiphy->bands[chandef->chan->band];
++	return ieee80211_get_he_iftype_cap(sband, vif->type);
++}
++
+ static void
+ mt7996_mcu_bss_he_tlv(struct sk_buff *skb, struct ieee80211_vif *vif,
+ 		      struct ieee80211_bss_conf *link_conf,
+-		      struct mt7996_phy *phy)
++		      struct mt7996_phy *phy, struct mt76_vif_link *mlink)
+ {
+ #define DEFAULT_HE_PE_DURATION		4
+ #define DEFAULT_HE_DURATION_RTS_THRES	1023
+@@ -1421,7 +1436,7 @@
+ 	struct bss_info_uni_he *he;
+ 	struct tlv *tlv;
+ 
+-	cap = mt76_connac_get_he_phy_cap(phy->mt76, vif);
++	cap = mt7996_mcu_link_he_cap(phy, vif, mlink);
+ 	if (!cap)
+ 		return;
+ 
+@@ -1724,8 +1739,8 @@
+ 		mt7996_mcu_bss_txcmd_tlv(skb, true);
+ 		mt7996_mcu_bss_ifs_timing_tlv(skb, phy);
+ 
+-		if (vif->bss_conf.he_support)
+-			mt7996_mcu_bss_he_tlv(skb, vif, link_conf, phy);
++		if (link_conf->he_support)
++			mt7996_mcu_bss_he_tlv(skb, vif, link_conf, phy, mlink);
+ 
+ 		/* this tag is necessary no matter if the vif is MLD */
+ 		link = container_of(mlink, struct mt7996_vif_link, mt76);
+@@ -2359,7 +2374,8 @@
+ static void
+ mt7996_mcu_sta_bfer_he(struct ieee80211_link_sta *link_sta,
+ 		       struct ieee80211_vif *vif, struct mt7996_phy *phy,
+-		       struct sta_rec_bf *bf, bool explicit)
++		       struct mt76_vif_link *mlink, struct sta_rec_bf *bf,
++		       bool explicit)
+ {
+ 	struct ieee80211_sta_he_cap *pc = &link_sta->he_cap;
+ 	struct ieee80211_he_cap_elem *pe = &pc->he_cap_elem;
+@@ -2369,7 +2385,7 @@
+ 	const struct ieee80211_sta_he_cap *vc;
+ 	u8 snd_dim, sts;
+ 
+-	vc = mt76_connac_get_he_phy_cap(phy->mt76, vif);
++	vc = mt7996_mcu_link_he_cap(phy, vif, mlink);
+ 	if (!vc)
+ 		return;
+ 
+@@ -2535,7 +2551,7 @@
+ 	if (link_sta->eht_cap.has_eht)
+ 		mt7996_mcu_sta_bfer_eht(link_sta, vif, phy, bf, ebf);
+ 	else if (link_sta->he_cap.has_he)
+-		mt7996_mcu_sta_bfer_he(link_sta, vif, phy, bf, ebf);
++		mt7996_mcu_sta_bfer_he(link_sta, vif, phy, &link->mt76, bf, ebf);
+ 	else if (link_sta->vht_cap.vht_supported)
+ 		mt7996_mcu_sta_bfer_vht(link_sta, phy, bf, ebf);
+ 	else if (link_sta->ht_cap.ht_supported)

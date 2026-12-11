@@ -1,0 +1,55 @@
+Subject: [PATCH] wifi: mt76: mt7996: pass station EML timings to firmware
+
+Populate the existing EHT_MLD TLV. When EMLSR parameters change, send
+the new timings in a separate acknowledged command before EML_OP.
+Retain the r76 station selection and STR/NSTR handling.
+
+Backport-from: https://github.com/openwrt/mt76/commit/ff5cbe8529afc151392427a2e0a055adca795ab4
+
+---
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -1820,6 +1820,10 @@
+ 				     MCU_WM_UNI_CMD(BSS_INFO_UPDATE), true);
+ }
+ 
++static bool
++mt7996_mcu_sta_eht_mld_tlv(struct mt7996_dev *dev, struct sk_buff *skb,
++			  struct ieee80211_sta *sta);
++
+ int mt7996_mcu_set_emlsr_mode(struct mt7996_dev *dev,
+ 			      struct ieee80211_vif *vif,
+ 			      struct ieee80211_sta *sta,
+@@ -1840,6 +1844,24 @@
+ 	link = mt7996_vif_link(dev, vif, eml_params->link_id);
+ 	if (!link)
+ 		return -EINVAL;
++
++	/* Firmware processes EML_OP before EHT_MLD in a shared command. */
++	if ((eml_params->control & IEEE80211_EML_CTRL_EMLSR_MODE) &&
++	    (eml_params->control & IEEE80211_EML_CTRL_EMLSR_PARAM_UPDATE)) {
++		int ret;
++
++		skb = __mt76_connac_mcu_alloc_sta_req(&dev->mt76, &link->mt76,
++						     &msta_link->wcid,
++						     MT7996_STA_UPDATE_MAX_SIZE);
++		if (IS_ERR(skb))
++			return PTR_ERR(skb);
++
++		mt7996_mcu_sta_eht_mld_tlv(dev, skb, sta);
++		ret = mt76_mcu_skb_send_msg(&dev->mt76, skb,
++					   MCU_WMWA_UNI_CMD(STA_REC_UPDATE), true);
++		if (ret)
++			return ret;
++	}
+ 
+ 	skb = __mt76_connac_mcu_alloc_sta_req(&dev->mt76, &link->mt76,
+ 					      &msta_link->wcid,
+@@ -3420,6 +3442,7 @@
+ 	eht_mld = (struct sta_rec_eht_mld *)tlv;
+ 	for (i = 0; i < ARRAY_SIZE(eht_mld->str_cap); i++)
+ 		eht_mld->str_cap[i] = 0x7;
++	eht_mld->eml_cap = cpu_to_le16(sta->eml_cap);
+ 
+ 	kernel_param_lock(THIS_MODULE);
+ 	selected = mac_pton(nstr_test_peer, addr) && ether_addr_equal(sta->addr, addr);

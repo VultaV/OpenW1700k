@@ -1,0 +1,27 @@
+Subject: [PATCH] wifi: mt76: mt7996: apply the PS bitmap only to MLD stations
+
+The firmware leaves non-MLD bits clear even if those stations are asleep.
+Filter them before the existing state transition and local PS diagnostics.
+
+Backport-from: https://github.com/openwrt/mt76/commit/4bbb6457ff86f1aa7ae76368dc148b9fc9176811
+
+---
+--- a/mt7996/mcu.c
++++ b/mt7996/mcu.c
+@@ -1214,11 +1214,15 @@
+ static void
+ mt7996_mcu_ps_transition(struct mt7996_dev *dev, u16 wcid_idx, bool ps, u16 tag)
+ {
++	struct ieee80211_sta *sta;
+ 	struct mt76_wcid *wcid;
+ 	bool old_ps;
+ 
+ 	wcid = mt76_wcid_ptr(dev, wcid_idx);
+-	if (!wcid || !wcid_to_sta(wcid))
++	if (!wcid)
++		return;
++	sta = wcid_to_sta(wcid);
++	if (!sta || (tag == UNI_PS_MULTI_CLIENT_INFO_BITMAP && !sta->mlo))
+ 		return;
+ 
+ 	old_ps = test_bit(MT_WCID_FLAG_PS, &wcid->flags);
