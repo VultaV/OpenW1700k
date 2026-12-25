@@ -1,0 +1,73 @@
+{
+  "status": "PASS",
+  "image": "openwrt-airoha-an7581-gemtek_w1700k-ubi-r81-ubi2-tailscale-unifi-squashfs-sysupgrade.itb",
+  "sha256": "7bfa6af6c9932a536edf396d97364a3b8557376d2b6dde7794e26d1e9d72593a",
+  "bytes": 33940320,
+  "revision": "r39790-f226e4ad60",
+  "target": [
+    "gemtek,w1700k-ubi"
+  ],
+  "compat_version": "2.0",
+  "kernel_abi": "6.18.68~bc96247fef796cc345375189d8e186c5-r1",
+  "payloads": {
+    "kernel-1": {
+      "bytes": 5570421,
+      "sha256": "db1b098ea8c7e0383a9b4329088875a49261082379f8d85368e0496a2dbf0b1c"
+    },
+    "fdt-1": {
+      "bytes": 30004,
+      "sha256": "0bbb11de88e0dde0fbdf5b4ecc4d837535132ebe5da42af9fe90504885f5e00a"
+    },
+    "rootfs-1": {
+      "bytes": 28332032,
+      "sha256": "e04248542ece36d717a1426fd430ae2630a990bdee019c7c6c0873d2bd3d0348"
+    }
+  },
+  "kernel_dtb_identical": true,
+  "fit_hashes_verified": true,
+  "original_packages": 205,
+  "final_packages": 210,
+  "additions": {
+    "hostapd-utils": "2026.12.03~96e58eab-r5",
+    "kmod-tun": "6.18.68-r1",
+    "kmod-veth": "6.18.68-r1",
+    "tailscale": "1.106.5-r1",
+    "unifi-openwrt": "0.3.0_p20261122-r5"
+  },
+  "original_files_changed_or_removed": [
+    "etc/apk/world",
+    "etc/rc.d/K10npu-jitter",
+    "etc/rc.d/S99npu-jitter",
+    "lib/apk/db/installed",
+    "lib/apk/db/scripts.tar.gz"
+  ],
+  "original_config_files_identical": true,
+  "original_modules_identical": 72,
+  "firmware_entries_identical": 12,
+  "drivers": {
+    "arch": "AArch64",
+    "kernel_exports": 8639,
+    "module_count": 74,
+    "resolved_imports": 3505,
+    "module_size": 704,
+    "npu_bypass_default": true,
+    "rx_manual_product_id_2": true,
+    "token_stamp": "skb+72",
+    "r80_unaligned_access_path": false,
+    "mt76_sha256": "ab038781e0efd53fa2f3aa80cc51529f865d8718088420b674a98886bee63c19",
+    "mt7996e_sha256": "dc68fd5e6d55e7b42aa5c5aaf1508ead25029677d99da39ef7ad5bee170b6b9f"
+  },
+  "unifi_model": "UAPA697",
+  "unifi_apply_default": 0,
+  "unifi_enabled_default": 0,
+  "state_preservation_paths": true,
+  "empty_management_state": true,
+  "autostart_npu_jitter": false,
+  "boost_default": false,
+  "binary_sha256": {
+    "usr/bin/uow": "cc5cce63450ebc074187798c8ef7d75e30431c2b6041ea48bbc45d8c15e59453",
+    "usr/sbin/tailscaled": "ad878709346ef9d5f33fdaa76487383cee5f9756071f309b68795f46b933930c"
+  },
+  "device_boot_tested": false,
+  "device_free_space_checked": false
+}

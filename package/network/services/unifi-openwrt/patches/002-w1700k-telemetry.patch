@@ -1,0 +1,288 @@
+diff --git a/internal/openwrt/collect.go b/internal/openwrt/collect.go
+--- a/internal/openwrt/collect.go
++++ b/internal/openwrt/collect.go
+@@ -145,7 +145,7 @@
+     hostapd_cli -i "$i" -l "$l" status | grep -E '^(freq|ieee80211(ac|ax|be)|bssid\[0\])=' | sed "s/^/$l /"
+     hostapd_cli -i "$i" -l "$l" list_sta | sed "s/^/$l sta=/"
+   done
+-  echo "=== survey $i"; iw dev $i survey dump | grep -A6 'in use'
++  echo "=== survey $i"; iw dev "$i" survey dump | awk '/frequency:/ { used = /\[in use\]/ } used { print }'
+   echo "=== stats $i"; for f in rx_bytes tx_bytes rx_packets tx_packets rx_errors tx_errors rx_dropped tx_dropped; do printf '%s=%s\n' $f $(cat /sys/class/net/$i/statistics/$f); done
+ done
+ echo "=== wstatus"; ubus call network.wireless status 2>/dev/null
+@@ -236,6 +236,7 @@
+ }
+ 
+ type Survey struct {
++	Frequency            int   // primary frequency in MHz
+ 	Active, Busy, Rx, Tx int64 // ms, cumulative since boot
+ }
+ 
+@@ -304,9 +305,10 @@
+ 	}
+ 
+ 	var board struct {
+-		Hostname string                       `json:"hostname"`
+-		Model    string                       `json:"model"`
+-		Release  struct{ Description string } `json:"release"`
++		BoardName string                       `json:"board_name"`
++		Hostname  string                       `json:"hostname"`
++		Model     string                       `json:"model"`
++		Release   struct{ Description string } `json:"release"`
+ 	}
+ 	if err := json.Unmarshal(secs.get("board"), &board); err != nil {
+ 		return nil, fmt.Errorf("board: %w", err)
+@@ -370,6 +372,15 @@
+ 			if err != nil {
+ 				return nil, fmt.Errorf("%s: %w", f[1], err)
+ 			}
++			// W1700K mt7996 TXFREE counts each retry in tx_failed as well
++			// as the terminal failure bit. Normalize once, before station
++			// deltas, MLO attribution and VAP totals use this snapshot.
++			if (board.BoardName == "gemtek,w1700k-ubi" || board.BoardName == "gemtek,w1700k") && strings.Contains(r.HWName, "MT7996") {
++				for i := range r.Stations {
++					st := &r.Stations[i]
++					st.TxFailed = max(0, st.TxFailed-st.TxRetries)
++				}
++			}
+ 			s.Radios = append(s.Radios, r)
+ 		case "port":
+ 			kv := keyvals(secs.get(name))
+@@ -566,6 +577,10 @@
+ 		var channel, freq, width int
+ 		if n, _ := fmt.Sscanf(strings.TrimSpace(line), "channel %d (%d MHz), width: %d MHz", &channel, &freq, &width); n == 3 && frequencyBand(freq) == r.Band {
+ 			r.Channel, r.Width = channel, width
++			// A shared MLD interface can expose a different link to iwinfo.
++			if r.Survey.Frequency != freq || r.Survey.Active == 0 {
++				r.Survey = surveyAt(secs.get("survey "+iface), freq)
++			}
+ 			r.W160 = r.W160 || width >= 160
+ 			r.W320 = r.W320 || (r.Band == "6e" && width == 320)
+ 			var dbm float64
+@@ -747,6 +762,43 @@
+ 	return radios
+ }
+ 
++// All links on a multi-radio wiphy can be marked in use in every
++// interface's dump. Keep the complete block for this primary frequency.
++func surveyAt(data []byte, freq int) Survey {
++	var s Survey
++	for _, line := range strings.Split(string(data), "\n") {
++		key, value, ok := strings.Cut(line, ":")
++		if !ok {
++			continue
++		}
++		if strings.TrimSpace(key) == "frequency" {
++			if s.Frequency != 0 && s.Frequency == freq {
++				return s
++			}
++			fields := strings.Fields(value)
++			if len(fields) == 0 {
++				return Survey{}
++			}
++			s = Survey{Frequency: int(atoi(fields[0]))}
++			continue
++		}
++		switch strings.TrimSpace(key) {
++		case "channel active time":
++			s.Active = surveyMs(line)
++		case "channel busy time":
++			s.Busy = surveyMs(line)
++		case "channel receive time":
++			s.Rx = surveyMs(line)
++		case "channel transmit time":
++			s.Tx = surveyMs(line)
++		}
++	}
++	if s.Frequency != 0 && s.Frequency != freq {
++		return Survey{}
++	}
++	return s
++}
++
+ func parseRadio(iface, phy string, secs *secMap) (Radio, error) {
+ 	r := Radio{Iface: iface, Phy: phy}
+ 	var info struct {
+@@ -801,23 +853,7 @@
+ 			r.NSS = bits.OnesCount64(m)
+ 		}
+ 	}
+-	for _, line := range strings.Split(string(secs.get("survey "+iface)), "\n") {
+-		k, v, ok := strings.Cut(line, ":")
+-		if !ok {
+-			continue
+-		}
+-		n := atoi(strings.TrimSuffix(strings.TrimSpace(v), " ms"))
+-		switch strings.TrimSpace(k) {
+-		case "channel active time":
+-			r.Survey.Active = n
+-		case "channel busy time":
+-			r.Survey.Busy = n
+-		case "channel receive time":
+-			r.Survey.Rx = n
+-		case "channel transmit time":
+-			r.Survey.Tx = n
+-		}
+-	}
++	r.Survey = surveyAt(secs.get("survey "+iface), info.Frequency)
+ 	r.Stats = map[string]int64{}
+ 	for k, v := range keyvals(secs.get("stats " + iface)) {
+ 		r.Stats[k] = atoi(v)
+diff --git a/internal/openwrt/unifi.go b/internal/openwrt/unifi.go
+--- a/internal/openwrt/unifi.go
++++ b/internal/openwrt/unifi.go
+@@ -184,12 +184,8 @@
+ 		}
+ 		cuTotal, cuRx, cuTx := 0, 0, 0
+ 		if prev != nil {
+-			if pr := prev.radio(r); pr != nil {
+-				if d := r.Survey.Active - pr.Survey.Active; d > 0 {
+-					cuTotal = pct(r.Survey.Busy-pr.Survey.Busy, d)
+-					cuRx = pct(r.Survey.Rx-pr.Survey.Rx, d)
+-					cuTx = pct(r.Survey.Tx-pr.Survey.Tx, d)
+-				}
++			if pr := prev.radio(r); pr != nil && pr.Channel == r.Channel && pr.Band == r.Band {
++				cuTotal, cuRx, cuTx = r.Survey.utilization(pr.Survey)
+ 			}
+ 		}
+ 		// the controller takes channel utilization from radio_table[].athstats
+@@ -509,6 +505,15 @@
+ 	return out
+ }
+ 
++func (s Survey) utilization(prev Survey) (total, rx, tx int) {
++	active := s.Active - prev.Active
++	if prev.Active <= 0 || active <= 0 || s.Frequency != prev.Frequency ||
++		s.Busy < prev.Busy || s.Rx < prev.Rx || s.Tx < prev.Tx {
++		return 0, 0, 0
++	}
++	return pct(s.Busy-prev.Busy, active), pct(s.Rx-prev.Rx, active), pct(s.Tx-prev.Tx, active)
++}
++
+ func pct(a, b int64) int {
+ 	if b <= 0 || a < 0 {
+ 		return 0
+diff --git a/internal/openwrt/telemetry_test.go b/internal/openwrt/telemetry_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/openwrt/telemetry_test.go
+@@ -0,0 +1,107 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++package openwrt
++
++import (
++	"fmt"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestSharedSurveyInform(t *testing.T) {
++	// Every interface on the shared wiphy returns all three in-use blocks.
++	snap := func(n int) *Snapshot {
++		t.Helper()
++		var raw, dump strings.Builder
++		raw.WriteString("=== board\n{}\n")
++		for i, freq := range []int{2412, 5180, 6135} {
++			fmt.Fprintf(&dump, "frequency: %d MHz [in use]\nnoise: -94 dBm\nchannel active time: %d ms\nchannel busy time: %d ms\nchannel receive time: %d ms\nchannel transmit time: %d ms\n",
++				freq, 1000+n*1000, 100+n*[]int{240, 20, 60}[i], 10+n*[]int{100, 10, 0}[i], 10+n*[]int{40, 0, 50}[i])
++		}
++		for i, freq := range []int{2412, 5180, 6135} {
++			iface := fmt.Sprintf("phy0.%d-ap0", i)
++			fmt.Fprintf(&raw, "=== assoc %s\n{\"results\":[]}\n", iface)
++			fmt.Fprintf(&raw, "=== iface %s phy0\n"+`{"ssid":"x","mode":"Master","channel":%d,"frequency":%d}`+"\n=== survey %s\n%s", iface, []int{1, 36, 37}[i], freq, iface, dump.String())
++		}
++		raw.WriteString(`=== wstatus
++{"radio0":{"config":{"band":"2g"},"interfaces":[{"ifname":"phy0.0-ap0"}]},
++ "radio1":{"config":{"band":"5g"},"interfaces":[{"ifname":"phy0.1-ap0"}]},
++ "radio2":{"config":{"band":"6g"},"interfaces":[{"ifname":"phy0.2-ap0"}]}}
++`)
++		s, err := Parse([]byte(raw.String()), time.Time{})
++		if err != nil {
++			t.Fatal(err)
++		}
++		return s
++	}
++	rt := snap(1).Fields(snap(0), CfgInfo{}, nil)["radio_table"].([]map[string]any)
++	want := map[string][4]int{"ng": {24, 10, 4, 10}, "na": {2, 1, 0, 1}, "6e": {6, 0, 5, 1}}
++	for _, row := range rt {
++		band := row["radio"].(string)
++		a := row["athstats"].(map[string]any)
++		for j, key := range []string{"cu_total", "cu_self_rx", "cu_self_tx", "cu_interf"} {
++			if a[key] != want[band][j] {
++				t.Errorf("%s %s = %v, want %d", band, key, a[key], want[band][j])
++			}
++		}
++		delete(want, band)
++	}
++	if len(want) != 0 {
++		t.Fatalf("missing radios: %v", want)
++	}
++}
++
++func TestSurveyBoundary(t *testing.T) {
++	if s := surveyAt([]byte("frequency: 6135 MHz [in use]\nchannel busy time: 80 ms\n"), 5180); s != (Survey{}) {
++		t.Fatalf("wrong frequency: %+v", s)
++	}
++	cur := Survey{Frequency: 2412, Active: 1000, Busy: 100, Rx: 20, Tx: 40}
++	for _, prev := range []Survey{{}, {Frequency: 2437, Active: 500}, {Frequency: 2412, Active: 1500}, {Frequency: 2412, Active: 500, Busy: 200}} {
++		if a, b, c := cur.utilization(prev); a != 0 || b != 0 || c != 0 {
++			t.Errorf("invalid delta %d %d %d from %+v", a, b, c, prev)
++		}
++	}
++}
++
++func TestMT7996StationAndVAP(t *testing.T) {
++	snap := func(board, hw string, packets, retries, failed int) *Snapshot {
++		t.Helper()
++		raw := fmt.Sprintf(`=== board
++{"board_name":%q}
++=== iface phy0-ap0 phy0
++{"ssid":"x","mode":"Master","frequency":2412,"channel":1,"hardware":{"name":%q}}
++=== assoc phy0-ap0
++{"results":[%s]}
++`, board, hw, staEntry(rateHT7, rateHT7, packets, retries, failed))
++		s, err := Parse([]byte(strings.ReplaceAll(raw, "MAC", "02:00:00:00:00:02")), time.Time{})
++		if err != nil {
++			t.Fatal(err)
++		}
++		return s
++	}
++	const board, hw = "gemtek,w1700k-ubi", "MediaTek MT7996E"
++	prev := snap(board, hw, 700, 250, 257)
++	vap := snap(board, hw, 743, 257, 265).Fields(prev, CfgInfo{}, nil)["vap_table"].([]map[string]any)[0]
++	sta := vap["sta_table"].([]map[string]any)[0]
++	for _, row := range []map[string]any{sta, vap} {
++		for k, v := range map[string]int64{"tx_retries": 257, "wifi_tx_dropped": 8, "wifi_tx_attempts": 1000} {
++			if row[k] != v {
++				t.Errorf("%s=%v, want %d", k, row[k], v)
++			}
++		}
++	}
++	if vap["tx_success"] != int64(735) || sta["wifi_tx_dropped_mov"] != int64(1) || sta["tx_retries_mov"] != int64(7) {
++		t.Errorf("success=%v drops=%v retries=%v", vap["tx_success"], sta["wifi_tx_dropped_mov"], sta["tx_retries_mov"])
++	}
++	for _, tc := range []struct {
++		board, hw    string
++		failed, want int
++	}{
++		{"gemtek,w1700k", hw, 265, 8}, {board, hw, 250, 0}, {"other", hw, 265, 265}, {board, "other", 265, 265},
++	} {
++		if got := snap(tc.board, tc.hw, 743, 257, tc.failed).Radios[0].VAPs[0].Stations[0].TxFailed; got != int64(tc.want) {
++			t.Errorf("%+v: failed=%d", tc, got)
++		}
++	}
++}
+diff --git a/packaging/openwrt/unifi-openwrt/Makefile b/packaging/openwrt/unifi-openwrt/Makefile
+--- a/packaging/openwrt/unifi-openwrt/Makefile
++++ b/packaging/openwrt/unifi-openwrt/Makefile
+@@ -16,7 +16,7 @@
+ 
+ PKG_NAME:=unifi-openwrt
+ PKG_VERSION:=0.3.0_p20261122
+-PKG_RELEASE:=1
++PKG_RELEASE:=2
+ 
+ # PKG_SOURCE_PROTO:=git
+ # PKG_SOURCE_URL:=https://example.invalid/unifi-openwrt.git

@@ -1,0 +1,559 @@
+diff --git a/cmd/uow/main.go b/cmd/uow/main.go
+--- a/cmd/uow/main.go
++++ b/cmd/uow/main.go
+@@ -23,6 +23,7 @@
+ 	"bufio"
+ 	"bytes"
+ 	"context"
++	"encoding/json"
+ 	"flag"
+ 	"fmt"
+ 	"github.com/antoniocosta/unifi-openwrt/internal/models"
+@@ -81,7 +82,18 @@
+ 	ftOn := flag.Bool("ft-relay", true, "relay 802.11r key exchange and roam announcements between this AP and UniFi APs (daemon on the AP, kernel veth driver)")
+ 	ftVerbose := flag.Bool("ft-verbose", false, "log every relayed 802.11r frame and roam announcement")
+ 	maxErrors := flag.Int("max-errors", 0, "stop after this many bad answers in a row (0 = never: keep trying, up to a minute apart)")
++	sensors := flag.Bool("sensors", false, "print local hardware sensor readings as JSON and exit")
+ 	flag.Parse()
++	if *sensors {
++		fields, err := openwrt.LocalSensors()
++		if err != nil {
++			log.Fatal(err)
++		}
++		if err := json.NewEncoder(os.Stdout).Encode(fields); err != nil {
++			log.Fatal(err)
++		}
++		return
++	}
+ 	if h, _, err := net.SplitHostPort(*apAddr); err == nil {
+ 		apHost = h
+ 	}
+diff --git a/internal/openwrt/collect.go b/internal/openwrt/collect.go
+--- a/internal/openwrt/collect.go
++++ b/internal/openwrt/collect.go
+@@ -114,7 +114,7 @@
+ }
+ 
+ // collectScript prints sections "=== name" followed by their content.
+-const collectScript = `
++const collectScript = sensorScript + `
+ echo "=== board"; ubus call system board
+ echo "=== info"; ubus call system info
+ echo "=== route"; ip route show default
+@@ -203,6 +203,7 @@
+ 	ARP      map[string]string // mac -> ip
+ 	FDB      []FDBEntry        // br-lan forwarding database
+ 	LLDP     []LLDPNeighbor    // what lldpd hears on the ports (empty without lldpd)
++	sensors  map[string]any
+ 	// OffRadios: wifi-devices switched off in UCI (disabled '1') that have
+ 	// no interface, so they are not in Radios and the controller never
+ 	// hears of them. Left alone on purpose: it is how a radio is kept out.
+@@ -331,6 +332,7 @@
+ 		return nil, fmt.Errorf("board: %w", err)
+ 	}
+ 	s.Model, s.Hostname, s.Release = board.Model, board.Hostname, board.Release.Description
++	s.sensors = sensorFields(secs.get("sensors"))
+ 
+ 	var info struct {
+ 		Uptime int64    `json:"uptime"`
+diff --git a/internal/openwrt/ports.go b/internal/openwrt/ports.go
+--- a/internal/openwrt/ports.go
++++ b/internal/openwrt/ports.go
+@@ -4,6 +4,7 @@
+ 
+ import (
+ 	"encoding/json"
++	"slices"
+ 	"strings"
+ )
+ 
+@@ -25,6 +26,14 @@
+ 	return p.Autoneg == nil || *p.Autoneg
+ }
+ 
++// The negotiated speed (possibly zero) is independent of the copper PHY.
++func (p portLink) media() string {
++	if slices.Contains(p.Supported, "10000baseT-F") {
++		return "10GE"
++	}
++	return "GE"
++}
++
+ // UniFi PORTSPEED_* bits, keyed by speed in Mbps and duplex. Different
+ // Ethernet media of the same speed map to the same bit.
+ var portSpeedBits = map[string]int{
+diff --git a/internal/openwrt/ports_test.go b/internal/openwrt/ports_test.go
+--- a/internal/openwrt/ports_test.go
++++ b/internal/openwrt/ports_test.go
+@@ -9,6 +9,9 @@
+ )
+ 
+ func TestNetifdPortCapabilities(t *testing.T) {
++	if (portLink{Supported: []string{"10000baseSR-F"}}).media() == "10GE" {
++		t.Error("optical port marked as 10G copper")
++	}
+ 	out := `=== board
+ {"hostname":"ap","model":"m","release":{}}
+ === port wan
+@@ -40,6 +43,12 @@
+ 	}
+ 	s.UplinkName = "wan"
+ 	rows := s.Fields(nil, CfgInfo{}, nil)["port_table"].([]map[string]any)
++	for i, row := range rows {
++		wantMedia := []string{"10GE", "10GE", "GE", "GE"}[i]
++		if row["media"] != wantMedia {
++			t.Errorf("port %d: media=%v want %v", i+1, row["media"], wantMedia)
++		}
++	}
+ 	var got []any
+ 	for _, row := range rows {
+ 		got = append(got, row["ifname"], row["speed_caps"], row["speed"], row["autoneg"])
+diff --git a/internal/openwrt/unifi.go b/internal/openwrt/unifi.go
+--- a/internal/openwrt/unifi.go
++++ b/internal/openwrt/unifi.go
+@@ -33,6 +33,7 @@
+ 	// GuestVAP: devnames of guest VAPs (aaa.N.is_guest). Authorized: guest
+ 	// MACs the portal let in (filled by the daemon).
+ 	GuestVAP   map[string]bool
++	ElementVAP map[string]bool // controller-designated adoption interfaces
+ 	Authorized map[string]bool
+ }
+ 
+@@ -50,6 +51,9 @@
+ 			"mem_buffer": s.MemBuf,
+ 		},
+ 	}
++	for k, v := range s.sensors {
++		m[k] = v
++	}
+ 	if s.Gateway != "" {
+ 		m["gateway_ip"] = s.Gateway
+ 	}
+@@ -113,7 +117,7 @@
+ 			}
+ 			uplink := i == 0 && p.Up
+ 			row := map[string]any{
+-				"port_idx": idx, "name": name, "media": "GE", "ifname": p.Name,
++				"port_idx": idx, "name": name, "media": p.link.media(), "ifname": p.Name,
+ 				"poe_caps": 0, "port_poe": false, "speed_caps": p.link.speedCaps(),
+ 				"enable": true, "autoneg": p.link.autoNegotiating(), "op_mode": "switch",
+ 				"up": p.Up, "speed": speed, "full_duplex": p.Up && p.FullDuplex,
+@@ -159,7 +163,7 @@
+ 	}
+ 
+ 	var radios, rstats, vaps []map[string]any
+-	var nsta, nextAth, allSat int
++	var nsta, guests, nextAth, allSat int
+ 	for i, r := range s.Radios {
+ 		name := fmt.Sprintf("wifi%d", i)
+ 		ht := fmt.Sprintf("%d", r.Width)
+@@ -209,7 +213,7 @@
+ 			"cu_total": cuTotal, "cu_self_rx": cuRx, "cu_self_tx": cuTx, "cu_interf": cuInterf, "noise": r.Noise,
+ 		})
+ 
+-		radioSta, radioSat := 0, 0
++		radioSta, radioGuests, radioSat := 0, 0, 0
+ 		for _, v := range r.VAPs {
+ 			vname := info.DevName[v.SSID+"|"+name]
+ 			if vname == "" {
+@@ -224,11 +228,19 @@
+ 				vaps = append(vaps, uplinkVAP(vname, name, r, v, s.neighbours()))
+ 				continue
+ 			}
+-			guest := info.GuestVAP[vname]
++			// The controller provisions element-adopt BSSes as usage=user
++			// with a separate flag. Never infer that role from a hidden SSID.
++			element := info.ElementVAP[vname]
++			guest := !element && info.GuestVAP[vname]
+ 			stas := []map[string]any{}
+ 			satReal, satAnom := 0, 0 // sum of the clients' satisfaction_real, their anomaly bits
+ 			for _, st := range v.Stations {
+-				attMov, retMov, dropMov := staMov(st, prev.station(st.MAC))
++				prior := prev.station(r, v, st.MAC)
++				key := associationKey(r, v, st.MAC)
++				if !sameConnection(st, prior) {
++					forgetQuality(key)
++				}
++				attMov, retMov, dropMov := staMov(st, prior)
+ 				row := map[string]any{
+ 					"mac": st.MAC, "authorized": st.Authorized,
+ 					"signal": st.Signal, "noise": st.Noise, "rssi": st.Signal - st.Noise,
+@@ -258,20 +270,25 @@
+ 				if ip, ok := s.ARP[st.MAC]; ok {
+ 					row["ip"] = ip
+ 				}
+-				if n := clientNSS(st.MAC, st.NSS, s.Time); n > 0 {
++				if n := clientNSS(key, st.NSS, s.Time); n > 0 {
+ 					row["nss"] = n
+ 				}
+ 				// The controller stores station width as an enum, unlike the AP radio's MHz.
+ 				if w, ok := map[int]int{20: 0, 40: 1, 80: 2, 160: 3, 240: 4, 320: 5}[st.MHz]; ok {
+ 					row["chwidth"] = w
+ 				}
+-				sr := staSatisfaction(st, r.Band == "na" || r.Band == "6e", avail, s.Time)
++				sr := connectionSatisfaction(key, st, r.Band == "na" || r.Band == "6e", avail, s.Time)
+ 				row["satisfaction"], row["satisfaction_real"], row["satisfaction_now"] = sr.Reported, sr.Real, sr.Now
+ 				row["anomalies"] = sr.Anomalies
+ 				satReal, satAnom = satReal+sr.Real, satAnom|sr.Anomalies
+ 				stas = append(stas, row)
+ 			}
+-			radioSta += len(v.Stations)
++			if !element {
++				radioSta += len(v.Stations)
++				if guest {
++					radioGuests += len(v.Stations)
++				}
++			}
+ 			// per-VAP Wi-Fi counters (the device panel's Tx Retry/Dropped):
+ 			// summed over the associated clients (iwinfo assoclist)
+ 			var retries, failed, txPk int64
+@@ -298,7 +315,10 @@
+ 				"wifi_tx_attempts": txPk + retries, "wifi_tx_dropped": failed,
+ 				"tx_total": txPk, "tx_success": max(txPk-failed, 0),
+ 			}
+-			if n := len(v.Stations); n > 0 {
++			if element {
++				vap["element_adopt"] = true
++			}
++			if n := len(v.Stations); n > 0 && !element {
+ 				vap["avg_client_signal"] = sig / n
+ 				// VAP = mean of its clients; radio and AP = mean over their clients
+ 				vap["satisfaction"], vap["satisfaction_real"] = satClamp(satReal/n), min(100, satReal/n)
+@@ -311,8 +331,9 @@
+ 			vaps = append(vaps, vap)
+ 		}
+ 		nsta += radioSta
++		guests += radioGuests
+ 		rs := rstats[len(rstats)-1]
+-		rs["num_sta"], rs["user-num_sta"] = radioSta, radioSta
++		rs["num_sta"], rs["user-num_sta"], rs["guest-num_sta"] = radioSta, radioSta-radioGuests, radioGuests
+ 		if radioSta > 0 {
+ 			radios[len(radios)-1]["athstats"].(map[string]any)["satisfaction"] = satClamp(radioSat / radioSta)
+ 			rs["satisfaction"] = satClamp(radioSat / radioSta)
+@@ -332,8 +353,8 @@
+ 	m["radio_table_stats"] = rstats
+ 	m["vap_table"] = vaps
+ 	m["num_sta"] = nsta
+-	m["user-num_sta"] = nsta
+-	m["stat"] = map[string]any{"user-num_sta": nsta}
++	m["user-num_sta"], m["guest-num_sta"] = nsta-guests, guests
++	m["stat"] = map[string]any{"user-num_sta": nsta - guests, "guest-num_sta": guests}
+ 	return m
+ }
+ 
+@@ -341,7 +362,7 @@
+ // since the previous reading; zeros with no previous reading or when the
+ // counters went backwards (a re-association restarts them).
+ func staMov(st Station, prev *Station) (attempts, retries, dropped int64) {
+-	if prev == nil || st.TxPackets < prev.TxPackets || st.TxRetries < prev.TxRetries || st.TxFailed < prev.TxFailed {
++	if !sameConnection(st, prev) {
+ 		return 0, 0, 0
+ 	}
+ 	retries = st.TxRetries - prev.TxRetries
+@@ -383,13 +404,38 @@
+ 	}
+ }
+ 
+-// station: the client with this MAC on any VAP (nil if none, or s is nil).
+-func (s *Snapshot) station(mac string) *Station {
++func sameConnection(st Station, prev *Station) bool {
++	return prev != nil && st.Connected >= prev.Connected &&
++		st.TxPackets >= prev.TxPackets && st.TxRetries >= prev.TxRetries && st.TxFailed >= prev.TxFailed
++}
++
++// The same station can roam or re-associate between consecutive informs.
++// A new link or restarted counter must not inherit another link's deltas.
++func associationKey(r, v Radio, mac string) string {
++	return strings.Join([]string{r.Section, r.Phy, r.Band, v.Iface, v.BSSID, v.SSID, mac}, "\x00")
++}
++
++func forgetQuality(key string) {
++	nssMu.Lock()
++	delete(nssMem, key)
++	nssMu.Unlock()
++	satMu.Lock()
++	delete(satStates, key)
++	satMu.Unlock()
++}
++
++func (s *Snapshot) station(radio, vap Radio, mac string) *Station {
+ 	if s == nil {
+ 		return nil
+ 	}
+ 	for _, r := range s.Radios {
++		if r.Section != radio.Section || r.Phy != radio.Phy || r.Band != radio.Band {
++			continue
++		}
+ 		for _, v := range r.VAPs {
++			if v.Iface != vap.Iface || v.BSSID != vap.BSSID || v.SSID != vap.SSID {
++				continue
++			}
+ 			for i := range v.Stations {
+ 				if v.Stations[i].MAC == mac {
+ 					return &v.Stations[i]
+@@ -532,7 +578,7 @@
+ 
+ // InfoFromCfg reads WLAN ids and VAP device names from a system_cfg text.
+ func InfoFromCfg(systemCfg string) CfgInfo {
+-	info := CfgInfo{IDs: WLANIDs(systemCfg), DevName: map[string]string{}, GuestVAP: map[string]bool{}}
++	info := CfgInfo{IDs: WLANIDs(systemCfg), DevName: map[string]string{}, GuestVAP: map[string]bool{}, ElementVAP: map[string]bool{}}
+ 	f := map[string]map[string]string{}
+ 	for _, line := range strings.Split(systemCfg, "\n") {
+ 		k, v, ok := strings.Cut(line, "=")
+@@ -548,6 +594,9 @@
+ 	for _, w := range f {
+ 		if w["ssid"] != "" && w["parent"] != "" && w["devname"] != "" {
+ 			info.DevName[w["ssid"]+"|"+w["parent"]] = w["devname"]
++			if w["element_adopt"] == "enabled" {
++				info.ElementVAP[w["devname"]] = true
++			}
+ 		}
+ 	}
+ 	for _, d := range translate.GuestPolicy(translate.ParseCfg(systemCfg)).Devnames {
+diff --git a/internal/openwrt/satisfaction.go b/internal/openwrt/satisfaction.go
+--- a/internal/openwrt/satisfaction.go
++++ b/internal/openwrt/satisfaction.go
+@@ -96,12 +96,16 @@
+ // radio (percent). A new cycle starts every satCycle; in between the last
+ // result stands.
+ func staSatisfaction(st Station, usePHY bool, avail int, now time.Time) SatResult {
++	return connectionSatisfaction(st.MAC, st, usePHY, avail, now)
++}
++
++func connectionSatisfaction(key string, st Station, usePHY bool, avail int, now time.Time) SatResult {
+ 	satMu.Lock()
+ 	defer satMu.Unlock()
+-	s := satStates[st.MAC]
++	s := satStates[key]
+ 	if s == nil {
+ 		s = &satState{pk: st.TxPackets, retries: st.TxRetries}
+-		satStates[st.MAC] = s
++		satStates[key] = s
+ 	} else if now.Sub(s.last) < satCycle {
+ 		return s.res
+ 	}
+diff --git a/internal/openwrt/sensors.go b/internal/openwrt/sensors.go
+new file mode 100644
+--- /dev/null
++++ b/internal/openwrt/sensors.go
+@@ -0,0 +1,78 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++package openwrt
++
++import (
++	"math"
++	"strconv"
++)
++
++// Use sensor names: thermal zone and hwmon indices can change at boot.
++// Deliberately ignore the unlabelled NCT7802 auxiliary temperature inputs.
++const sensorScript = `
++echo "=== sensors"
++if [ -r /tmp/sysinfo/board_name ] && read -r board < /tmp/sysinfo/board_name; then
++  case "$board" in
++    gemtek,w1700k|gemtek,w1700k-ubi)
++      for z in /sys/class/thermal/thermal_zone*; do
++        [ -r "$z/type" ] && read -r kind < "$z/type" || continue
++        case "$kind" in
++          cpu-thermal|cpu-die-thermal)
++            [ -r "$z/temp" ] && read -r val < "$z/temp" && echo "$kind=$val";;
++        esac
++      done
++      for hw in /sys/class/hwmon/hwmon*; do
++        [ -r "$hw/name" ] && read -r chip < "$hw/name" || continue
++        [ "$chip" = nct7802 ] || continue
++        for key in fan1_input pwm1; do
++          [ -r "$hw/$key" ] && read -r val < "$hw/$key" && echo "$key=$val"
++        done
++      done
++      ;;
++  esac
++fi
++true
++`
++
++// sensorFields uses the same read-only path for local inspection and informs.
++// general_temperature is the hotter available CPU zone, rounded to degrees.
++// fan_level is PWM duty in percent. fan_rpm is a separate optional extension.
++func sensorFields(raw []byte) map[string]any {
++	fields := map[string]any{}
++	kv := keyvals(raw)
++	var temps []map[string]any
++	var peak float64
++	for _, name := range []string{"cpu-thermal", "cpu-die-thermal"} {
++		milli, err := strconv.Atoi(kv[name])
++		if err != nil || milli < -40000 || milli > 125000 {
++			continue
++		}
++		c := float64(milli) / 1000
++		if len(temps) == 0 || c > peak {
++			peak = c
++		}
++		temps = append(temps, map[string]any{"name": name, "type": "cpu", "value": c})
++	}
++	if len(temps) > 0 {
++		fields["has_temperature"] = true
++		fields["general_temperature"] = int(math.Round(peak))
++		fields["temperatures"] = temps
++	}
++	if rpm, err := strconv.Atoi(kv["fan1_input"]); err == nil && rpm >= 0 && rpm < 65535 {
++		fields["has_fan"] = true
++		fields["fan_rpm"] = rpm
++		if duty, err := strconv.Atoi(kv["pwm1"]); err == nil && duty >= 0 && duty <= 255 {
++			fields["fan_level"] = (duty*100 + 127) / 255
++		}
++	}
++	return fields
++}
++
++// LocalSensors reads only sensor files, without starting an inform session.
++func LocalSensors() (map[string]any, error) {
++	b, err := localRun(sensorScript, nil)
++	if err != nil {
++		return nil, err
++	}
++	return sensorFields(b), nil
++}
+diff --git a/internal/openwrt/hardware_test.go b/internal/openwrt/hardware_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/openwrt/hardware_test.go
+@@ -0,0 +1,125 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++package openwrt
++
++import (
++	"testing"
++	"time"
++)
++
++func TestW1700KSensors(t *testing.T) {
++	s, err := Parse([]byte("=== board\n{\"board_name\":\"gemtek,w1700k-ubi\"}\n=== sensors\ncpu-thermal=52800\ncpu-die-thermal=59700\nfan1_input=1216\npwm1=64\n"), time.Time{})
++	if err != nil {
++		t.Fatal(err)
++	}
++	m := s.Fields(nil, CfgInfo{}, nil)
++	for k, want := range map[string]any{"has_temperature": true, "has_fan": true, "general_temperature": 60, "fan_level": 25, "fan_rpm": 1216} {
++		if m[k] != want {
++			t.Errorf("%s=%v, want %v", k, m[k], want)
++		}
++	}
++	a, _ := m["temperatures"].([]map[string]any)
++	if len(a) != 2 || a[0]["value"] != 52.8 || a[1]["value"] != 59.7 {
++		t.Errorf("sensor rows %v", a)
++	}
++}
++
++func TestW1700KSensorBoundaries(t *testing.T) {
++	if f := sensorFields([]byte("cpu-thermal=bad\ncpu-die-thermal=127875\nfan1_input=-1\npwm1=64")); len(f) != 0 {
++		t.Errorf("invalid readings reported as sensors: %v", f)
++	}
++	for _, tc := range []struct {
++		raw   string
++		level any
++	}{
++		{"pwm1=0", 0}, {"pwm1=255", 100}, {"pwm1=256", nil}, {"", nil},
++	} {
++		f := sensorFields([]byte("fan1_input=0\n" + tc.raw))
++		if f["fan_rpm"] != 0 || f["fan_level"] != tc.level || f["has_temperature"] != nil {
++			t.Errorf("stopped fan: %v", f)
++		}
++	}
++}
++
++func TestW1700KAssociation(t *testing.T) {
++	base := func() *Snapshot {
++		st := Station{MAC: "fixture", Connected: 100, TxPackets: 500, TxRetries: 40, TxFailed: 2, TxRate: 500, NSS: 2}
++		v := Radio{Iface: "phy0.1-ap0", Mode: "Master", SSID: "test", BSSID: "fixture-ssid", Stations: []Station{st}}
++		return &Snapshot{Time: time.Unix(10000, 0), Radios: []Radio{{Section: "radio1", Phy: "phy0", Band: "na", VAPs: []Radio{v}}}}
++	}
++	for _, tc := range []string{"normal", "band", "device", "interface", "bssid", "network", "reconnect", "reset"} {
++		t.Run(tc, func(t *testing.T) {
++			prev, cur := base(), base()
++			prev.Fields(nil, CfgInfo{}, nil)
++			cur.Time = prev.Time.Add(time.Second)
++			r := &cur.Radios[0]
++			v := &r.VAPs[0]
++			st := &v.Stations[0]
++			st.Connected, st.TxPackets, st.TxRetries, st.TxFailed, st.TxRate, st.NSS = 101, 600, 48, 3, 866700, 1
++			switch tc {
++			case "band":
++				r.Band = "6e"
++			case "device":
++				r.Section = "radio2"
++			case "interface":
++				v.Iface = "phy0.1-ap1"
++			case "bssid":
++				v.BSSID = "other"
++			case "network":
++				v.SSID = "other"
++			case "reconnect":
++				st.Connected = 1
++			case "reset":
++				st.TxPackets = 3
++			}
++			f := cur.Fields(prev, CfgInfo{}, nil)
++			row := f["vap_table"].([]map[string]any)[0]["sta_table"].([]map[string]any)[0]
++			attempts, retries, drops, nss, score := int64(0), int64(0), int64(0), 1, 100
++			if tc == "normal" {
++				attempts, retries, drops, nss, score = 108, 8, 1, 2, 60
++			}
++			for k, want := range map[string]any{"wifi_tx_attempts_mov": attempts, "tx_retries_mov": retries, "wifi_tx_dropped_mov": drops, "nss": nss, "satisfaction": score} {
++				if row[k] != want {
++					t.Errorf("%s=%v, want %v", k, row[k], want)
++				}
++			}
++		})
++	}
++}
++
++func TestW1700KVAPRoles(t *testing.T) {
++	const cfg = `wireless.1.ssid=element-like-user
++wireless.1.parent=wifi0
++wireless.1.devname=wifi0ap0
++wireless.1.element_adopt=disabled
++wireless.2.ssid=setup
++wireless.2.parent=wifi0
++wireless.2.devname=wifi0ap1
++wireless.2.usage=user
++wireless.2.element_adopt=enabled
++wireless.3.ssid=visitors
++wireless.3.parent=wifi0
++wireless.3.devname=wifi0ap2
++`
++	info := InfoFromCfg(cfg)
++	info.GuestVAP["wifi0ap2"] = true
++	var vaps []Radio
++	for _, ssid := range []string{"element-like-user", "setup", "visitors"} {
++		vaps = append(vaps, Radio{SSID: ssid, Mode: "Master", Stations: []Station{{MAC: ssid}}})
++	}
++	s := &Snapshot{Radios: []Radio{{Band: "ng", VAPs: vaps}}}
++	f := s.Fields(nil, info, nil)
++	rows := f["vap_table"].([]map[string]any)
++	if len(rows) != 3 || rows[0]["element_adopt"] != nil || rows[1]["element_adopt"] != true || rows[2]["is_guest"] != true {
++		t.Error("user, adoption and guest VAPs incorrectly classified")
++	}
++	rs := f["radio_table_stats"].([]map[string]any)[0]
++	for _, m := range []map[string]any{f, rs, f["stat"].(map[string]any)} {
++		if m["user-num_sta"] != 1 || m["guest-num_sta"] != 1 {
++			t.Errorf("users=%v guests=%v", m["user-num_sta"], m["guest-num_sta"])
++		}
++	}
++	if f["num_sta"] != 2 || rs["num_sta"] != 2 {
++		t.Error("adoption stations included in totals")
++	}
++}
+diff --git a/packaging/openwrt/unifi-openwrt/Makefile b/packaging/openwrt/unifi-openwrt/Makefile
+--- a/packaging/openwrt/unifi-openwrt/Makefile
++++ b/packaging/openwrt/unifi-openwrt/Makefile
+@@ -16,7 +16,7 @@
+ 
+ PKG_NAME:=unifi-openwrt
+ PKG_VERSION:=0.3.0_p20261122
+-PKG_RELEASE:=3
++PKG_RELEASE:=4
+ 
+ # PKG_SOURCE_PROTO:=git
+ # PKG_SOURCE_URL:=https://example.invalid/unifi-openwrt.git

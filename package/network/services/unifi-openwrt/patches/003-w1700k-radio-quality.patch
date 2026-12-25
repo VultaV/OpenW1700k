@@ -1,0 +1,407 @@
+diff --git a/internal/openwrt/collect.go b/internal/openwrt/collect.go
+--- a/internal/openwrt/collect.go
++++ b/internal/openwrt/collect.go
+@@ -127,16 +127,31 @@
+   echo "=== iface $i $p"; ubus call iwinfo info "{\"device\":\"$i\"}"
+   echo "=== assoc $i"; ubus call iwinfo assoclist "{\"device\":\"$i\"}"
+   echo "=== hostapd $i"; ubus call hostapd.$i get_clients 2>/dev/null
+-  echo "=== txpw $i"; ubus call iwinfo txpowerlist "{\"device\":\"$i\"}"
++  echo "=== txpw $i"
++  txpw=$(ubus call iwinfo txpowerlist "{\"device\":\"$i\"}")
++  printf '%s\n' "$txpw"
++  case "$txpw" in
++    *255*|'')
++      echo "=== txpw-cli $i"
++      LC_ALL=C iwinfo "$i" txpowerlist 2>/dev/null | awk '
++        $1 == "*" && $3 == "dbm" { print $2 }
++        $2 == "dbm" { print $1 }'
++      ;;
++  esac
+   echo "=== ant $i"; iw phy $p info | awk '
+     /Available Antennas/ { print }
+-    $1 == "Band" { band = $2; ap = 0 }
++    $1 == "Band" { band = $2; ap = 0; vht[band] = 0 }
++    $1 == "VHT" && $2 == "Capabilities" { vht[band] = 1 }
++    band == "4:" && $1 == "*" && $3 == "MHz" && $5 ~ /^\([0-9.]+$/ && $6 == "dBm)" {
++      print "limit", int($2), int(substr($5, 2))
++    }
+     $2 == "Iftypes:" { ap = $0 ~ /(^|[ ,])AP([ ,]|$)/ }
+     /Supported Channel Width: 160 MHz/ || (ap && /HE160\/5GHz/) { w160[band] = 1 }
+     ap && /320MHz in 6GHz Supported/ { w320[band] = 1 }
+     band == "4:" && $1 == "*" && $3 == "MHz" && $2 >= 5925 && $2 <= 7125 && !/disabled|no IR|radar detection/ { usable6 = 1 }
+     $2 == "streams:" && $3 == "MCS" && $1+0 > n[band]+0 { n[band] = $1 }
+     END { for (b in n) print "band", b, n[b]
++          for (b in vht) print "vht", b, vht[b]
+           for (b in w160) print "width", b, 160
+           for (b in w320) print "width", b, 320
+           if (usable6) print "usable", "4:", "6g" }'
+@@ -233,6 +248,8 @@
+ 	// VAPs: on a phy-level Radio, one entry per AP interface on that radio
+ 	// (each carries its own SSID, BSSID, Stats, Stations).
+ 	VAPs []Radio
++
++	invalidTxRange bool // no usable range for this interface
+ }
+ 
+ type Survey struct {
+@@ -441,6 +458,10 @@
+ 	}
+ 	splitMLD(s.Radios, devs, secs)
+ 	for i := range s.Radios {
++		// iwinfo advertises the whole wiphy's modes on every interface.
++		// Restrict VHT after resolving the actual band, including MLD links.
++		r := &s.Radios[i]
++		r.VHT = r.Band == "na" && r.VHT
+ 		sortVAPs(s.Radios[i].VAPs)
+ 	}
+ 	// ng before na; within a band by wifi-device, so the names we report
+@@ -557,14 +578,22 @@
+ 
+ func readLinkInfo(r *Radio, iface string, secs *secMap) {
+ 	band := map[string]string{"ng": "1:", "na": "2:", "6e": "4:"}[r.Band]
++	limits := map[int]int{}
+ 	for _, line := range strings.Split(string(secs.get("ant "+iface)), "\n") {
+ 		f := strings.Fields(line)
++		if r.Band == "6e" && len(f) == 3 && f[0] == "limit" {
++			if dbm, err := strconv.Atoi(f[2]); err == nil && dbm >= 0 {
++				limits[int(atoi(f[1]))] = dbm
++			}
++		}
+ 		if len(f) != 3 || f[1] != band {
+ 			continue
+ 		}
+ 		switch f[0] {
+ 		case "band":
+ 			r.NSS = int(atoi(f[2]))
++		case "vht":
++			r.VHT = f[2] == "1"
+ 		case "width":
+ 			r.W160 = r.W160 || f[2] == "160" || f[2] == "320"
+ 			r.W320 = r.W320 || (r.Band == "6e" && f[2] == "320")
+@@ -585,9 +614,19 @@
+ 			r.W320 = r.W320 || (r.Band == "6e" && width == 320)
+ 			var dbm float64
+ 			if i+1 < len(lines) {
+-				if n, _ := fmt.Sscanf(strings.TrimSpace(lines[i+1]), "txpower %f dBm", &dbm); n == 1 {
++				if n, _ := fmt.Sscanf(strings.TrimSpace(lines[i+1]), "txpower %f dBm", &dbm); n == 1 && dbm != 255 {
+ 					r.TxPower = int(dbm)
+-					r.TxMax = max(r.TxMax, r.TxPower)
++					if !r.invalidTxRange {
++						r.TxMax = max(r.TxMax, r.TxPower)
++					}
++				}
++			}
++			// Regulatory limits can differ within the 6 GHz band. A
++			// lower, configured TX power must not shrink the usable range.
++			if limit, ok := limits[freq]; ok && r.TxMax > limit {
++				r.TxMax = limit
++				if r.TxMin > limit {
++					r.TxMin, r.TxMax, r.invalidTxRange = 0, 0, true
+ 				}
+ 			}
+ 			return
+@@ -799,6 +838,42 @@
+ 	return s
+ }
+ 
++// rpcd can return a single 255 dBm sentinel for a working 6 GHz
++// interface. Only use the CLI list if rpcd supplied no valid levels.
++func powerRange(raw, cli []byte) (lo, hi int, invalid bool) {
++	var tp struct {
++		Results []struct{ Dbm *int } `json:"results"`
++	}
++	found := false
++	add := func(dbm int) {
++		if dbm >= 255 {
++			return
++		}
++		if !found || dbm < lo {
++			lo = dbm
++		}
++		if !found || dbm > hi {
++			hi = dbm
++		}
++		found = true
++	}
++	if json.Unmarshal(raw, &tp) == nil {
++		for _, x := range tp.Results {
++			if x.Dbm != nil {
++				add(*x.Dbm)
++			}
++		}
++	}
++	if !found {
++		for _, level := range strings.Fields(string(cli)) {
++			if n, err := strconv.Atoi(level); err == nil {
++				add(n)
++			}
++		}
++	}
++	return lo, hi, !found
++}
++
+ func parseRadio(iface, phy string, secs *secMap) (Radio, error) {
+ 	r := Radio{Iface: iface, Phy: phy}
+ 	var info struct {
+@@ -822,6 +897,9 @@
+ 	}
+ 	r.SSID, r.BSSID, r.Mode = info.SSID, strings.ToLower(info.BSSID), info.Mode
+ 	r.Channel, r.TxPower, r.Noise, r.HWName = info.Channel, info.TxPower, info.Noise, info.Hardware.Name
++	if r.TxPower == 255 {
++		r.TxPower = 0 // unavailable until iw dev supplies the link reading
++	}
+ 	r.Band = frequencyBand(info.Frequency)
+ 	r.Width = 20
+ 	for _, w := range []int{320, 160, 80, 40} {
+@@ -841,12 +919,7 @@
+ 		r.W320 = r.W320 || r.Band == "6e" && m == "EHT320"
+ 	}
+ 
+-	var tp struct {
+-		Results []struct{ Dbm int } `json:"results"`
+-	}
+-	if json.Unmarshal(secs.get("txpw "+iface), &tp) == nil && len(tp.Results) > 0 {
+-		r.TxMin, r.TxMax = tp.Results[0].Dbm, tp.Results[len(tp.Results)-1].Dbm
+-	}
++	r.TxMin, r.TxMax, r.invalidTxRange = powerRange(secs.get("txpw "+iface), secs.get("txpw-cli "+iface))
+ 	r.NSS = 1
+ 	if f := strings.Fields(string(secs.get("ant " + iface))); len(f) >= 4 {
+ 		if m, err := strconv.ParseUint(strings.TrimPrefix(f[3], "0x"), 16, 32); err == nil && m > 0 {
+diff --git a/internal/openwrt/unifi.go b/internal/openwrt/unifi.go
+--- a/internal/openwrt/unifi.go
++++ b/internal/openwrt/unifi.go
+@@ -165,13 +165,17 @@
+ 		ht := fmt.Sprintf("%d", r.Width)
+ 		radios = append(radios, map[string]any{
+ 			"name": name, "radio": r.Band, "channel": r.Channel, "ht": ht,
+-			"min_txpower": r.TxMin, "max_txpower": r.TxMax, "nss": r.NSS,
++			"nss":      r.NSS,
+ 			"tx_power": r.TxPower, "tx_power_mode": "custom",
+ 			"radio_caps": 0, "antenna_gain": 3, "builtin_antenna": true, "builtin_ant_gain": 3,
+ 			"is_11ac": r.VHT, "is_11ax": r.HE, "is_11be": r.EHT,
+ 			"has_ht160":  (r.Band == "na" || r.Band == "6e") && r.W160,
+ 			"has_eht320": r.Band == "6e" && r.EHT && r.W320,
+ 		})
++		if !r.invalidTxRange {
++			rr := radios[len(radios)-1]
++			rr["min_txpower"], rr["max_txpower"] = r.TxMin, r.TxMax
++		}
+ 		if r.Band == "6e" && (r.HE || r.EHT) && r.Usable6 {
+ 			m["support_wifi6e"] = true
+ 		}
+@@ -261,7 +265,7 @@
+ 				if w, ok := map[int]int{20: 0, 40: 1, 80: 2, 160: 3, 240: 4, 320: 5}[st.MHz]; ok {
+ 					row["chwidth"] = w
+ 				}
+-				sr := staSatisfaction(st, r.Band == "na", avail, s.Time)
++				sr := staSatisfaction(st, r.Band == "na" || r.Band == "6e", avail, s.Time)
+ 				row["satisfaction"], row["satisfaction_real"], row["satisfaction_now"] = sr.Reported, sr.Real, sr.Now
+ 				row["anomalies"] = sr.Anomalies
+ 				satReal, satAnom = satReal+sr.Real, satAnom|sr.Anomalies
+@@ -278,6 +282,8 @@
+ 				txPk += st.TxPackets
+ 				sig += st.Signal
+ 			}
++			// No native CCQ on this driver. Keep RSSI, delivery counters
++			// and the calculated experience score separate.
+ 			vap := map[string]any{
+ 				"name": vname, "radio_name": name, "radio": r.Band,
+ 				"essid": v.SSID, "bssid": v.BSSID, "channel": r.Channel, "tx_power": r.TxPower,
+@@ -287,8 +293,7 @@
+ 				"rx_packets": v.Stats["rx_packets"], "tx_packets": v.Stats["tx_packets"],
+ 				"rx_errors": v.Stats["rx_errors"], "tx_errors": v.Stats["tx_errors"],
+ 				"rx_dropped": v.Stats["rx_dropped"], "tx_dropped": v.Stats["tx_dropped"],
+-				"ccq": 1000,
+-				"bw":  r.Width, "extchannel": 0,
++				"bw": r.Width, "extchannel": 0,
+ 				"tx_retries": retries, "tx_combined_retries": retries,
+ 				"wifi_tx_attempts": txPk + retries, "wifi_tx_dropped": failed,
+ 				"tx_total": txPk, "tx_success": max(txPk-failed, 0),
+@@ -615,7 +620,7 @@
+ func (s *Snapshot) RadioTxPower() map[string][2]int {
+ 	m := map[string][2]int{}
+ 	for i, r := range s.Radios {
+-		if r.TxMax > 0 {
++		if !r.invalidTxRange && r.TxMax > 0 {
+ 			m[fmt.Sprintf("wifi%d", i)] = [2]int{r.TxMin, r.TxMax}
+ 		}
+ 	}
+diff --git a/internal/openwrt/satisfaction.go b/internal/openwrt/satisfaction.go
+--- a/internal/openwrt/satisfaction.go
++++ b/internal/openwrt/satisfaction.go
+@@ -11,7 +11,7 @@
+ // (docs/internals.md: read from libubnt's calc_sta_satisfaction and mcad in the
+ // public firmware). Per client and cycle, sub-scores 0..100:
+ //
+-//	PHY rate (anomaly bit 2, 5 GHz clients only; 2.4 GHz is always 100):
++//	PHY rate (anomaly bit 2, 5/6 GHz clients; 2.4 GHz is always 100):
+ //	  eff = tx_rate * avail / 100, avail = min(100, 100 + cu_self_rx + cu_self_tx - cu_total)
+ //	  <1 Mbps 0; 1-10 -> 60-80; 10-15 -> 80-90; 15-25 -> 90-95; 25-150 -> 95-100; above 100
+ //	Wi-Fi retries (bit 16): needs >= 30 tx attempts in the cycle;
+@@ -50,8 +50,8 @@
+ 	satStates = map[string]*satState{}
+ )
+ 
+-func phyScore(txRateKbps, avail int, is5 bool) int {
+-	if txRateKbps <= 0 || !is5 {
++func phyScore(txRateKbps, avail int, usePHY bool) int {
++	if txRateKbps <= 0 || !usePHY {
+ 		return 100
+ 	}
+ 	m := float64(txRateKbps) * float64(avail) / 100 / 1000 // effective Mbps
+@@ -95,7 +95,7 @@
+ // staSatisfaction scores one client. avail: airtime left by others on its
+ // radio (percent). A new cycle starts every satCycle; in between the last
+ // result stands.
+-func staSatisfaction(st Station, is5 bool, avail int, now time.Time) SatResult {
++func staSatisfaction(st Station, usePHY bool, avail int, now time.Time) SatResult {
+ 	satMu.Lock()
+ 	defer satMu.Unlock()
+ 	s := satStates[st.MAC]
+@@ -110,7 +110,7 @@
+ 		dR, dP = 0, 0
+ 	}
+ 	s.retries, s.pk, s.last = st.TxRetries, st.TxPackets, now
+-	phy, retry := phyScore(st.TxRate, avail, is5), retryScore(dR, dP+dR)
++	phy, retry := phyScore(st.TxRate, avail, usePHY), retryScore(dR, dP+dR)
+ 	s.phy, s.retry = append(s.phy, phy), append(s.retry, retry)
+ 	if len(s.phy) > 5 {
+ 		s.phy, s.retry = s.phy[1:], s.retry[1:]
+diff --git a/internal/openwrt/band_quality_test.go b/internal/openwrt/band_quality_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/openwrt/band_quality_test.go
+@@ -0,0 +1,121 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++package openwrt
++
++import (
++	"fmt"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestW1700KPowerAndModes(t *testing.T) {
++	const raw = `=== board
++{"board_name":"gemtek,w1700k-ubi"}
++=== iface a phy0
++{"mode":"Master","frequency":2412,"channel":1,"txpower":23,"hwmodes":["ac","ax","be"]}
++=== assoc a
++{"results":[]}
++=== txpw a
++{"results":[{"dbm":0},{"dbm":23}]}
++=== iface b phy0
++{"mode":"Master","frequency":5180,"channel":36,"txpower":23,"hwmodes":["ac","ax","be"]}
++=== assoc b
++{"results":[]}
++=== txpw b
++{"results":[{"dbm":23},{"dbm":255},{"dbm":0}]}
++=== iface c phy0
++{"mode":"Master","frequency":6135,"channel":37,"txpower":12,"hwmodes":["ac","ax","be"]}
++=== assoc c
++{"results":[]}
++=== txpw c
++{"results":[{"dbm":255,"mw":2147483647,"active":false}]}
++=== txpw-cli c
++0
++10
++18
++=== channels c
++channel 37 (6135 MHz), width: 320 MHz, center1: 6105 MHz
++txpower 12.00 dBm
++=== ant c
++vht 1: 0
++vht 2: 1
++vht 4: 0
++limit 6135 18
++limit 6455 15
++=== wstatus
++{"radio0":{"config":{"band":"2g"},"interfaces":[{"ifname":"a"}]},
++ "radio1":{"config":{"band":"5g"},"interfaces":[{"ifname":"b"}]},
++ "radio2":{"config":{"band":"6g"},"interfaces":[{"ifname":"c"}]}}
++`
++	for _, tc := range []struct {
++		name, levels string
++		cap          int
++	}{
++		{"valid CLI", "0\n10\n18", 18},
++		{"channel cap", "0\n10\n23", 18},
++		{"no valid fallback", "bad\n255", 0},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			s, err := Parse([]byte(strings.Replace(raw, "0\n10\n18", tc.levels, 1)), time.Time{})
++			if err != nil {
++				t.Fatal(err)
++			}
++			m := s.Fields(nil, CfgInfo{}, nil)
++			rows := m["radio_table"].([]map[string]any)
++			if len(rows) != 3 {
++				t.Fatal("expected three radios")
++			}
++			for i, row := range rows {
++				if row["is_11ac"] != (i == 1) || row["is_11ax"] != true || row["is_11be"] != true {
++					t.Errorf("wrong modes for %v: ac=%v ax=%v be=%v", row["radio"], row["is_11ac"], row["is_11ax"], row["is_11be"])
++				}
++				hi := []int{23, 23, tc.cap}[i]
++				bounds, ok := s.RadioTxPower()[fmt.Sprintf("wifi%d", i)]
++				if hi == 0 {
++					if ok || row["min_txpower"] != nil || row["max_txpower"] != nil {
++						t.Errorf("invented range %v..%v", row["min_txpower"], row["max_txpower"])
++					}
++				} else if !ok || bounds != [2]int{0, hi} || row["min_txpower"] != 0 || row["max_txpower"] != hi {
++					t.Errorf("%v range %v..%v, control bounds %v", row["radio"], row["min_txpower"], row["max_txpower"], bounds)
++				}
++			}
++			if rows[2]["tx_power"] != 12 || rows[2]["ht"] != "320" {
++				t.Error("changed current power or width")
++			}
++		})
++	}
++}
++
++func TestPowerRangeMissing(t *testing.T) {
++	for _, raw := range []string{"", "bad", `{"results":[]}`, `{"results":[{},{"dbm":255}]}`} {
++		if _, _, invalid := powerRange([]byte(raw), nil); !invalid {
++			t.Errorf("missing range treated as known: %s", raw)
++		}
++	}
++}
++
++func TestW1700KExperience(t *testing.T) {
++	for _, tc := range []struct {
++		band string
++		want int
++	}{{"ng", 100}, {"na", 84}, {"6e", 84}} {
++		// A 20 Mbps client with 60% available airtime has 12 Mbps effective rate.
++		prev := &Snapshot{Radios: []Radio{{Section: "radio0", Band: tc.band, Channel: 1, Survey: Survey{Active: 1000, Busy: 200}}}}
++		st := Station{MAC: "fixture-" + tc.band, TxRate: 20000}
++		r := Radio{Section: "radio0", Band: tc.band, Channel: 1, Survey: Survey{Active: 2000, Busy: 700, Tx: 100}, VAPs: []Radio{{Mode: "Master", Stations: []Station{st}}}}
++		cur := &Snapshot{Time: time.Unix(10000, 0), Radios: []Radio{r}}
++		m := cur.Fields(prev, CfgInfo{}, nil)
++		v := m["vap_table"].([]map[string]any)[0]
++		sta := v["sta_table"].([]map[string]any)[0]
++		ath := m["radio_table"].([]map[string]any)[0]["athstats"].(map[string]any)
++		for _, row := range []map[string]any{v, sta, ath, m} {
++			if _, ok := row["ccq"]; ok {
++				t.Errorf("%s: synthetic CCQ", tc.band)
++			}
++			if row["satisfaction"] != tc.want {
++				t.Errorf("%s: satisfaction=%v want %d", tc.band, row["satisfaction"], tc.want)
++			}
++		}
++	}
++}
+diff --git a/packaging/openwrt/unifi-openwrt/Makefile b/packaging/openwrt/unifi-openwrt/Makefile
+--- a/packaging/openwrt/unifi-openwrt/Makefile
++++ b/packaging/openwrt/unifi-openwrt/Makefile
+@@ -16,7 +16,7 @@
+ 
+ PKG_NAME:=unifi-openwrt
+ PKG_VERSION:=0.3.0_p20261122
+-PKG_RELEASE:=2
++PKG_RELEASE:=3
+ 
+ # PKG_SOURCE_PROTO:=git
+ # PKG_SOURCE_URL:=https://example.invalid/unifi-openwrt.git

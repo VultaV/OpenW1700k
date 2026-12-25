@@ -1,0 +1,102 @@
+{
+  "variant": "r81-20261226-ubi2-tailscale-unifi",
+  "assembly": "Pinned ubi2 FIT plus five APKs. No driver replacements. Do not autostart npu-jitter.",
+  "upstream_release": "https://github.com/w1700k/builds/releases/tag/ubi2_2026.12.25_r39790-f226e4ad60",
+  "upstream_source": "f226e4ad604af4ffa3c106951503641d130242b0",
+  "upstream_revision": "r39790-f226e4ad60",
+  "upstream_image_sha256": "3836edfbf91b17eed4cee3ed36d0e5ee471f3713d6096a504dc73ca3d6285e63",
+  "upstream_image_bytes": 22721343,
+  "kernel_abi": "6.18.68~bc96247fef796cc345375189d8e186c5-r1",
+  "mt76_commit": "02da847aac25c72b4b3ea863f09721de432c1d4a",
+  "mkits_sha256": "0ae2dc9fcf5cac3ddea45130ea207f093a51a908f1b925d6f1d7522cd72fa234",
+  "package_sources": [
+    {
+      "name": "hostapd-utils-2026.12.03~96e58eab-r5.apk",
+      "version": "2026.12.03~96e58eab-r5",
+      "package": "hostapd-utils",
+      "bytes": 22010,
+      "sha256": "bb0eb88656c21dc97a1cc11e6e1518609216636e7e3422751afbe990d2edea66",
+      "apk_identity_sha256": "7485d07473c4f4eb2e6f2214b6bcbafd8af2c3032e901220824c08acd9710b99",
+      "origin": "https://downloads.openwrt.org/snapshots/packages/aarch64_cortex-a53/base/hostapd-utils-2026.12.03~96e58eab-r5.apk",
+      "verified_by_signed_official_index": true
+    },
+    {
+      "name": "kmod-tun-6.18.68-r1.apk",
+      "version": "6.18.68-r1",
+      "package": "kmod-tun",
+      "bytes": 28489,
+      "sha256": "c4d6c71d610baee68db5a29d1b789ce08f4120bfa4876b3297a6250b6529f8c1",
+      "apk_identity_sha256": "ee8cb28bc7779994a565bfb51e853ec85a1ca95939cfdb142f18c35ba7adb5be",
+      "origin": "https://downloads.openwrt.org/snapshots/targets/airoha/an7581/kmods/6.18.68-1-bc96247fef796cc345375189d8e186c5/kmod-tun-6.18.68-r1.apk",
+      "verified_by_signed_official_index": true
+    },
+    {
+      "name": "kmod-veth-6.18.68-r1.apk",
+      "version": "6.18.68-r1",
+      "package": "kmod-veth",
+      "bytes": 13279,
+      "sha256": "f8b1380c0b8a628dfe5cca1d0a37f385ba85cca32948155f7ab438152e416bb5",
+      "apk_identity_sha256": "c5b1c7090268960eba22c3c76e11fd09e03d6da34532d6b8c4246c5c06cdb862",
+      "origin": "https://downloads.openwrt.org/snapshots/targets/airoha/an7581/kmods/6.18.68-1-bc96247fef796cc345375189d8e186c5/kmod-veth-6.18.68-r1.apk",
+      "verified_by_signed_official_index": true
+    },
+    {
+      "name": "tailscale-1.106.5-r1.apk",
+      "version": "1.106.5-r1",
+      "package": "tailscale",
+      "bytes": 10643729,
+      "sha256": "45a56d9e5cfc384d14377e42ffdeb7a87b845d292c6abf1e38c3c32d4e50d1ce",
+      "apk_identity_sha256": "7c3e84e0a1c8e08447515afef0a4b0cbaf511b85b10bdc9a30626c7bfb4218c3",
+      "origin": "https://downloads.openwrt.org/snapshots/packages/aarch64_cortex-a53/packages/tailscale-1.106.5-r1.apk",
+      "verified_by_signed_official_index": true
+    },
+    {
+      "name": "unifi-openwrt-0.3.0_p20261122-r5.apk",
+      "version": "0.3.0_p20261122-r5",
+      "package": "unifi-openwrt",
+      "bytes": 3562858,
+      "sha256": "c73ff93d455fbb57d06091dd79df84f7c08359e279fae7a774fddb6516e23dec",
+      "apk_identity_sha256": "92add71a6c9b87e8e5732049d5216ac64d78b01a2cfa2193c7d1ecf68063942b",
+      "origin": "W1700K E7 r5 (release attachment)",
+      "verified_by_signed_official_index": false
+    }
+  ],
+  "unifi_source": "1f7ba1282c24c34ae248704893361c3ab80a9889",
+  "unifi_source_sha256": "a755dd3dca77b8b43091212fd98e2a2be1b940fb677e34491c29e96e2d8776cb",
+  "unifi_package_files_sha256": {
+    "Makefile": "4bdedc22ad8396e53a80003f6c64e02bd581080364f2d8d42a8df476457824d3",
+    "patches/001-w1700k-monitoring.patch": "ba97de0060a58bbd81674152d4e784745ca75a03900181271022700b72b878c7",
+    "patches/002-w1700k-telemetry.patch": "e1092e826fc092aa3cdf6371e9c2b259038e3f8175d4c062a3d5994c0415ff49",
+    "patches/003-w1700k-radio-quality.patch": "df1de3f9e5ccf6321eb541167b02ed6404c5992da5534fa589290d6b0106c0e2",
+    "patches/004-w1700k-hardware-stations.patch": "9f834f7de864a080c9dbcb308d7ca41e87d1383a020e701c18a697ec64fda6da",
+    "patches/005-w1700k-sensor-stats.patch": "fd64e4c9fc6ab6af84bc2c42eba4e38d75f8e53d48ad31578bc420007c173354"
+  },
+  "official_feed_commits": {
+    "packages": "58bf5fea64eb187bb616ee52ac44763f4a480886",
+    "luci": "ac46e145d209df3fe499ce20b815fdf01b37bcb1",
+    "routing": "e6ce3af430da766998bcc8c4f6126e2892f60743",
+    "telephony": "06feffc2c154993f555b43756ef7db6dd7e58225",
+    "video": "dcc17f1e849233246aac8f3233e0a2e04213f993"
+  },
+  "official_feed_snapshot": "r39755-e0849bb3e5",
+  "signed_index_sha256": {
+    "base": "66fc420f19b05e99b2c252c89d153e6278843e82397712bfc5bb93226860a915",
+    "kmods": "ef4d9246e99e4d751ad4c75774c4cd2fc36dc866f097f30239fb972017d1a8e3",
+    "luci": "6222ff3e511eb5f19a6b5d8242c5f4a1c54c9dea6e94f5f9082f9052641c3fed",
+    "packages": "945b414f5813c738d1a60adf563a703833f1a6df3292577fa3e1560d1c9e40ca",
+    "routing": "e8f2c98ee76e69a985d24a4d702ac5c15581cb964f66532a57ca7f59223a3934",
+    "target": "632f66fc12124c85ba460493fbd64ef78c1f1bf4b37b6a70407701b89b030a88"
+  },
+  "upstream_patches_sha256": {
+    "package/kernel/mt76/patches/0001-wifi-mt76-mt7996-add-token-and-NPU-debugfs-counters.patch": "2dd8badeff8f7c16a4479e998fc916c655756a40f3985eb034ba267cf0c01316",
+    "package/kernel/mt76/patches/0005-wifi-mt76-mt7996-finish-partial-txfree-batches.patch": "637c0a119c4b06837ea792bb6850f497b2c1a95b07475500b998db72df9eb023",
+    "package/kernel/mt76/patches/0006-wifi-mt76-reclaim-lost-txfree-tokens.patch": "6405166cba7ba1d1ca8cb82df0cec3ff2c17d690966afff5328ed8997400261b",
+    "package/kernel/mt76/patches/0007-wifi-mt76-mt7996-bypass-NPU-for-5GHz-when-6GHz-active.patch": "0f3cef10464b5c9ada6f93176d582c5ac5b0dd1d321e357222ac9dc68052cd62",
+    "package/kernel/mt76/patches/0010-enable-firmware-txpower-limit.patch": "b217ea44ac08487010930b1c7085c96c5e01edb1280f84da1d66a3d7c871fa8a",
+    "package/kernel/mt76/patches/0011-refresh-power-limits-on-txpower-changes.patch": "9dc67314c2e984347da146d4fab794e6914fdbe9e26c424682c0a585b1f123da",
+    "target/linux/airoha/patches-6.18/745-net-pcs-airoha-extend-manual-rx-calib-to-E2-silicon.patch": "496613404368116ce59efe5d4d2071e3d8526bafbe1588456c9c5123a84945e4",
+    "target/linux/airoha/patches-6.18/960-net-airoha-do-not-decrement-TTL-on-bridge-flows.patch": "2b32c56027d947e3bb6ce3577d284553e7189a1f2f098fcce96f724088e668f8",
+    "target/linux/airoha/patches-6.18/961-net-airoha-refuse-HW-programming-on-cross-ingress-L2-collision.patch": "47a4ca26eb4ed3e2018537ae7751eacf58a7ce7d5ad9d714644df0f52b10ca8f",
+    "target/linux/airoha/patches-6.18/962-net-airoha-reserve-PSE-pages-for-WDMA-queues.patch": "0079b8bd219789a3575e85b5dc1387456a60aec44e6686301ba5ad8a3189db48"
+  }
+}

@@ -1,0 +1,276 @@
+{
+  "previous_packages": 171,
+  "base_packages": 205,
+  "final_packages": 210,
+  "r80_to_r81": {
+    "apk-mbedtls": [
+      "3.0.10_git20261208-r1",
+      null
+    ],
+    "apk-openssl": [
+      null,
+      "3.0.10_git20261208-r1"
+    ],
+    "base-files": [
+      "1739~531f39a167",
+      "1739~f226e4ad60"
+    ],
+    "ca-certificates": [
+      null,
+      "20261130-r1"
+    ],
+    "fastfetch": [
+      null,
+      "2.67.0-r1"
+    ],
+    "fit-check-sign": [
+      "2026.10-r9",
+      "2026.10-r10"
+    ],
+    "iperf3": [
+      null,
+      "3.22.2-r1"
+    ],
+    "irqbalance": [
+      null,
+      "1.9.5-r1"
+    ],
+    "kmod-airoha-eth": [
+      "6.18.68-r80",
+      "6.18.68-r1"
+    ],
+    "kmod-cfg80211": [
+      "6.18.68.7.2-r24",
+      "6.18.68.7.2-r25"
+    ],
+    "kmod-crypto-authenc": [
+      null,
+      "6.18.68-r1"
+    ],
+    "kmod-crypto-des": [
+      null,
+      "6.18.68-r1"
+    ],
+    "kmod-crypto-hw-eip93": [
+      null,
+      "6.18.68-r1"
+    ],
+    "kmod-crypto-md5": [
+      null,
+      "6.18.68-r1"
+    ],
+    "kmod-crypto-sha1": [
+      null,
+      "6.18.68-r1"
+    ],
+    "kmod-crypto-sha256": [
+      null,
+      "6.18.68-r1"
+    ],
+    "kmod-mac80211": [
+      "6.18.68.7.2-r24",
+      "6.18.68.7.2-r25"
+    ],
+    "kmod-mt76-connac": [
+      "6.18.68.2026.12.17~8ff5a5a1-r80",
+      "6.18.68.2026.12.17~02da847a-r1"
+    ],
+    "kmod-mt76-core": [
+      "6.18.68.2026.12.17~8ff5a5a1-r80",
+      "6.18.68.2026.12.17~02da847a-r1"
+    ],
+    "kmod-mt7996-firmware": [
+      "6.18.68.2026.12.17~8ff5a5a1-r1",
+      "6.18.68.2026.12.17~02da847a-r1"
+    ],
+    "kmod-mt7996-firmware-common": [
+      "6.18.68.2026.12.17~8ff5a5a1-r1",
+      "6.18.68.2026.12.17~02da847a-r1"
+    ],
+    "kmod-mt7996e": [
+      "6.18.68.2026.12.17~8ff5a5a1-r80",
+      "6.18.68.2026.12.17~02da847a-r1"
+    ],
+    "libatomic1": [
+      null,
+      "15.3.0-r5"
+    ],
+    "libcap": [
+      null,
+      "2.78-r1"
+    ],
+    "libiperf3": [
+      null,
+      "3.22.2-r1"
+    ],
+    "libncurses6": [
+      null,
+      "6.6.20260801-r2"
+    ],
+    "libopenssl-conf": [
+      null,
+      "3.5.10-r1"
+    ],
+    "libopenssl-legacy": [
+      null,
+      "3.5.10-r1"
+    ],
+    "libopenssl3": [
+      null,
+      "3.5.10-r1"
+    ],
+    "libpthread": [
+      null,
+      "1.2.6-r5"
+    ],
+    "librespeed-go": [
+      null,
+      "1.1.5-r5"
+    ],
+    "librt": [
+      null,
+      "1.2.6-r5"
+    ],
+    "libuv1": [
+      null,
+      "1.48.0-r1"
+    ],
+    "libwebsockets-full23": [
+      null,
+      "5.1.0-r1"
+    ],
+    "luci-app-airoha-flowsense": [
+      null,
+      "1.1.9-r5"
+    ],
+    "luci-app-airoha-npu": [
+      null,
+      "1.0.3-r1"
+    ],
+    "luci-app-filemanager": [
+      null,
+      "26.359.03961~ac46e14"
+    ],
+    "luci-app-irqbalance": [
+      null,
+      "26.359.03961~ac46e14"
+    ],
+    "luci-app-mlo": [
+      null,
+      "26.359.53758~4a6559a"
+    ],
+    "luci-app-netspeedtest": [
+      null,
+      "26.359.53758~4a6559a"
+    ],
+    "luci-app-ttyd": [
+      null,
+      "26.359.03961~ac46e14"
+    ],
+    "luci-app-usteer": [
+      null,
+      "26.359.03961~ac46e14"
+    ],
+    "luci-app-w1700k-fancontrol": [
+      null,
+      "26.359.53758~4a6559a"
+    ],
+    "luci-app-wifi7": [
+      null,
+      "1.0.0-r20260502"
+    ],
+    "luci-proto-relay": [
+      null,
+      "26.359.03961~ac46e14"
+    ],
+    "luci-theme-footstrap": [
+      null,
+      "26.359.03961~ac46e14"
+    ],
+    "nano": [
+      null,
+      "9.4-r2"
+    ],
+    "relayd": [
+      null,
+      "2025.10.04~708a76fa-r1"
+    ],
+    "terminfo": [
+      null,
+      "6.6.20260801-r2"
+    ],
+    "ttyd": [
+      null,
+      "1.7.7-r2"
+    ],
+    "uboot-envtools": [
+      "2026.10-r9",
+      "2026.10-r10"
+    ],
+    "usteer": [
+      null,
+      "2026.12.16~e6549816-r1"
+    ],
+    "wpad-basic-mbedtls": [
+      "2026.12.03~96e58eab-r5",
+      null
+    ],
+    "wpad-openssl": [
+      null,
+      "2026.12.03~96e58eab-r5"
+    ]
+  },
+  "matching_official_versions": 191,
+  "ubi2_specific_or_custom": {
+    "fastfetch": "2.67.0-r1",
+    "kmod-airoha-eth": "6.18.68-r1",
+    "kmod-airoha-npu": "6.18.68-r1",
+    "kmod-dsa-mt7530": "6.18.68-r1",
+    "kmod-dsa-mt7530-mmio": "6.18.68-r1",
+    "luci-app-airoha-flowsense": "1.1.9-r5",
+    "luci-app-airoha-npu": "1.0.3-r1",
+    "luci-app-mlo": "26.359.53758~4a6559a",
+    "luci-app-netspeedtest": "26.359.53758~4a6559a",
+    "luci-app-w1700k-fancontrol": "26.359.53758~4a6559a",
+    "luci-app-wifi7": "1.0.0-r20260502",
+    "unifi-openwrt": "0.3.0_p20261122-r5"
+  },
+  "ubi2_vs_official": {
+    "base-files": [
+      "1739~f226e4ad60",
+      "1738~e0849bb3e5"
+    ],
+    "fit-check-sign": [
+      "2026.10-r10",
+      "2026.10-r9"
+    ],
+    "kmod-mt76-connac": [
+      "6.18.68.2026.12.17~02da847a-r1",
+      "6.18.68.2026.12.17~8ff5a5a1-r1"
+    ],
+    "kmod-mt76-core": [
+      "6.18.68.2026.12.17~02da847a-r1",
+      "6.18.68.2026.12.17~8ff5a5a1-r1"
+    ],
+    "kmod-mt7996-firmware": [
+      "6.18.68.2026.12.17~02da847a-r1",
+      "6.18.68.2026.12.17~8ff5a5a1-r1"
+    ],
+    "kmod-mt7996-firmware-common": [
+      "6.18.68.2026.12.17~02da847a-r1",
+      "6.18.68.2026.12.17~8ff5a5a1-r1"
+    ],
+    "kmod-mt7996e": [
+      "6.18.68.2026.12.17~02da847a-r1",
+      "6.18.68.2026.12.17~8ff5a5a1-r1"
+    ]
+  },
+  "upstream_stable": {
+    "tailscale": "1.106.7",
+    "unifi-openwrt": "0.5.1"
+  },
+  "retained": {
+    "tailscale": "latest in signed OpenWrt packages index",
+    "unifi-openwrt": "pinned E7 r5 with W1700K monitoring and apply controls"
+  }
+}

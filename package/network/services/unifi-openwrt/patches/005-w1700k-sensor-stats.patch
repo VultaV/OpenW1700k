@@ -1,0 +1,81 @@
+diff --git a/internal/openwrt/unifi.go b/internal/openwrt/unifi.go
+--- a/internal/openwrt/unifi.go
++++ b/internal/openwrt/unifi.go
+@@ -71,7 +71,37 @@
+ 	if s.MemTotal > 0 {
+ 		mem = 100 * float64(s.MemTotal-s.MemFree-s.MemBuf-s.MemCache) / float64(s.MemTotal)
+ 	}
+-	m["system-stats"] = map[string]any{"cpu": fmt.Sprintf("%.1f", cpu), "mem": fmt.Sprintf("%.1f", mem), "uptime": fmt.Sprintf("%d", s.Uptime)}
++	sys := map[string]any{"cpu": fmt.Sprintf("%.1f", cpu), "mem": fmt.Sprintf("%.1f", mem), "uptime": fmt.Sprintf("%d", s.Uptime)}
++	m["system-stats"] = sys
++	// Some controller versions retain named probes only under system-stats.
++	// Use the same sample as the top-level fields. Never infer missing probes.
++	if peak, ok := s.sensors["general_temperature"].(int); ok {
++		m["temperature"], sys["temperature"] = peak, peak
++		rows, _ := s.sensors["temperatures"].([]map[string]any)
++		temps := make(map[string]string)
++		for _, row := range rows {
++			var label string
++			switch row["name"] {
++			case "cpu-thermal":
++				label = "CPU"
++			case "cpu-die-thermal":
++				label = "CPU Die"
++			default:
++				continue
++			}
++			if c, ok := row["value"].(float64); ok {
++				temps[label] = fmt.Sprintf("%.1f C", c)
++			}
++		}
++		if len(temps) > 0 {
++			sys["temps"] = temps
++		}
++	}
++	for _, k := range []string{"fan_level", "fan_rpm"} {
++		if v, ok := s.sensors[k]; ok {
++			sys[k] = v
++		}
++	}
+ 
+ 	// The uplink port becomes eth0 (a U7PG2 reports a single eth interface).
+ 	phys := s.physPorts()
+diff --git a/internal/openwrt/hardware_test.go b/internal/openwrt/hardware_test.go
+--- a/internal/openwrt/hardware_test.go
++++ b/internal/openwrt/hardware_test.go
+@@ -22,6 +22,23 @@
+ 	if len(a) != 2 || a[0]["value"] != 52.8 || a[1]["value"] != 59.7 {
+ 		t.Errorf("sensor rows %v", a)
+ 	}
++	stats := m["system-stats"].(map[string]any)
++	probes, _ := stats["temps"].(map[string]string)
++	if m["temperature"] != 60 || stats["temperature"] != 60 || probes["CPU"] != "52.8 C" || probes["CPU Die"] != "59.7 C" || stats["fan_level"] != 25 || stats["fan_rpm"] != 1216 {
++		t.Errorf("inconsistent sensor values: %v", stats)
++	}
++	s.sensors = sensorFields([]byte("cpu-die-thermal=60500"))
++	stats = s.Fields(nil, CfgInfo{}, nil)["system-stats"].(map[string]any)
++	probes, _ = stats["temps"].(map[string]string)
++	if len(probes) != 1 || probes["CPU Die"] != "60.5 C" || stats["fan_level"] != nil || stats["fan_rpm"] != nil {
++		t.Errorf("partial readings: %v", stats)
++	}
++	s.sensors = nil
++	m = s.Fields(nil, CfgInfo{}, nil)
++	stats = m["system-stats"].(map[string]any)
++	if m["temperature"] != nil || stats["temperature"] != nil || stats["temps"] != nil || stats["fan_level"] != nil || stats["fan_rpm"] != nil {
++		t.Errorf("absent sensors: %v", stats)
++	}
+ }
+ 
+ func TestW1700KSensorBoundaries(t *testing.T) {
+diff --git a/packaging/openwrt/unifi-openwrt/Makefile b/packaging/openwrt/unifi-openwrt/Makefile
+--- a/packaging/openwrt/unifi-openwrt/Makefile
++++ b/packaging/openwrt/unifi-openwrt/Makefile
+@@ -16,7 +16,7 @@
+ 
+ PKG_NAME:=unifi-openwrt
+ PKG_VERSION:=0.3.0_p20261122
+-PKG_RELEASE:=4
++PKG_RELEASE:=5
+ 
+ # PKG_SOURCE_PROTO:=git
+ # PKG_SOURCE_URL:=https://example.invalid/unifi-openwrt.git
